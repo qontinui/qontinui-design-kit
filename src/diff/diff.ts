@@ -20,10 +20,14 @@ const show = (v: unknown): string => (v === null || v === undefined ? "undeclare
  * Compare the base's entries with the current ones. A `max` bound that rose, a
  * `min` bound that fell, a bound that was removed or withdrawn (undeclared) is
  * `LOOSENED`. A change in a bound with no declared direction is `MOVED`: it
- * cannot be called permissive or strict, so it is listed and not claimed.
+ * cannot be called permissive or strict, so it is listed and not claimed, and
+ * so is a budget whose value held while its viewport moved. A NEW register- or
+ * role-keyed row more permissive than the base row it overrides for that
+ * screen is `LOOSENED` too: the screen's bound moved although no check did.
  */
 export function compareBounds(base: readonly ThresholdEntry[], now: readonly ThresholdEntry[]): Move[] {
   const current = new Map(now.map((e) => [e.check, e]));
+  const before = new Map(base.map((e) => [e.check, e]));
   const moves: Move[] = [];
   for (const b of base) {
     if (b.value === null || b.value === undefined) continue;
@@ -33,7 +37,14 @@ export function compareBounds(base: readonly ThresholdEntry[], now: readonly Thr
       if (bound !== "none") moves.push({ kind: "LOOSENED", check: b.check, from: show(b.value), to: n === undefined ? "removed" : "undeclared" });
       continue;
     }
-    if (n.value === b.value) continue;
+    if (n.value === b.value) {
+      // Same value at another viewport is another bound ("15 at 1080p" is not "15 at 4K"),
+      // and which one is looser depends on the measure, so it is listed, not claimed.
+      if (showViewport(b) !== showViewport(n)) {
+        moves.push({ kind: "MOVED", check: b.check, from: `${show(b.value)} at ${showViewport(b)}`, to: `${show(n.value)} at ${showViewport(n)}`, note: "viewport changed" });
+      }
+      continue;
+    }
     if (typeof b.value === "number" && typeof n.value === "number" && bound !== "none") {
       const looser = bound === "max" ? n.value > b.value : n.value < b.value;
       if (looser) moves.push({ kind: "LOOSENED", check: b.check, from: show(b.value), to: show(n.value) });
@@ -41,7 +52,38 @@ export function compareBounds(base: readonly ThresholdEntry[], now: readonly Thr
     }
     moves.push({ kind: "MOVED", check: b.check, from: show(b.value), to: show(n.value), note: "direction not declared" });
   }
+  // A register- or role-keyed row that is new overrides a row the base already
+  // resolved for that screen. When it is more permissive than that row, the
+  // screen's bound loosened, even though no existing check moved.
+  for (const n of now) {
+    if (before.has(n.check) || n.family === undefined || n.measure === undefined) continue;
+    if (typeof n.value !== "number" || n.bound === "none") continue;
+    const parent = overriddenRow(base, n);
+    if (parent === null || typeof parent.value !== "number" || parent.bound !== n.bound) continue;
+    const looser = n.bound === "max" ? n.value > parent.value : n.value < parent.value;
+    if (looser) moves.push({ kind: "LOOSENED", check: n.check, from: show(parent.value), to: show(n.value), note: `new override of ${parent.check}` });
+  }
   return moves.sort((a, b) => (a.check < b.check ? -1 : a.check > b.check ? 1 : 0));
+}
+
+const showViewport = (e: ThresholdEntry): string => (e.viewport ? `${e.viewport.width}x${e.viewport.height}` : "no viewport");
+
+/**
+ * The base row a new keyed row overrides for its screen: for a role row, the
+ * base's row for its register (every role), else the `*` row; for a register
+ * row, the `*` row. Null when the base bounded nothing there.
+ */
+function overriddenRow(base: readonly ThresholdEntry[], n: ThresholdEntry): ThresholdEntry | null {
+  const same = (e: ThresholdEntry, register: string, role: string): boolean =>
+    e.family === n.family && e.measure === n.measure && (e.register ?? "*") === register && (e.role ?? "*") === role && e.value !== null && e.value !== undefined;
+  const chain: [string, string][] = [];
+  if ((n.role ?? "*") !== "*") chain.push([n.register ?? "*", "*"]);
+  if ((n.register ?? "*") !== "*") chain.push(["*", "*"]);
+  for (const [register, role] of chain) {
+    const hit = base.find((e) => same(e, register, role));
+    if (hit) return hit;
+  }
+  return null;
 }
 
 export function formatMove(m: Move): string {

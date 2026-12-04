@@ -1,5 +1,5 @@
 import { BANDS } from "../craft/arithmetic.js";
-import { ANY, parseBudgetKey, type BudgetRegister, type Viewport } from "../source/budget-key.js";
+import { ANY, BUDGET_REGISTERS, parseBudgetKey, type BudgetRegister, type Viewport } from "../source/budget-key.js";
 import type { Leaf } from "../source/schema.js";
 import { boundOf, checkVersion, sourceOf, stageOf, type Bound, type Evidence, type Stage, type ThresholdSource } from "../threshold/stage.js";
 import { GENERATED_HEADER } from "./names.js";
@@ -49,7 +49,10 @@ function entryFor(l: Leaf, ev: Evidence): ThresholdEntry {
   const source = sourceOf(l.source.kind);
   const undeclared = source === "undeclared";
   const value = undeclared ? null : l.value;
-  const version = undeclared ? null : checkVersion(l.path, value);
+  // A viewport is part of what the bound means ("15 at 1920x1080"), so it is
+  // part of the check: moving it changes check_version and returns the row to
+  // draft. A row with no viewport hashes its value alone, as before.
+  const version = undeclared ? null : checkVersion(l.path, l.viewport ? { value, viewport: l.viewport } : value);
   const reason = undeclared && typeof l.inputs?.["reason"] === "string" ? (l.inputs["reason"] as string) : null;
   return {
     check: l.path,
@@ -134,6 +137,11 @@ const specificity = (e: ThresholdEntry): number => (e.role !== undefined && e.ro
  * that hold for every role of the register.
  */
 export function effectiveBudgets(entries: readonly ThresholdEntry[], register: BudgetRegister, role: string = ANY): ThresholdEntry[] {
+  // A misspelt register would silently match only the `*` rows; refuse it, as the parser does.
+  if (!(BUDGET_REGISTERS as readonly string[]).includes(register)) {
+    throw new Error(`effectiveBudgets: ${JSON.stringify(register)} is not a register; one of ${BUDGET_REGISTERS.join(", ")}`);
+  }
+  if (typeof role !== "string" || role === "") throw new Error(`effectiveBudgets: role must be a role id or "*"`);
   const best = new Map<string, ThresholdEntry>();
   for (const e of entries) {
     if (e.family === undefined || e.measure === undefined) continue;

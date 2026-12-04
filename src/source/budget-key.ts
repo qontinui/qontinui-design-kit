@@ -24,6 +24,13 @@ export type BudgetRegister = (typeof BUDGET_REGISTERS)[number];
 /** An audience role id: lowercase, starting with a letter, then letters, digits, `-` or `_`. */
 const ROLE_RE = /^[a-z][a-z0-9_-]*$/;
 
+/**
+ * Families the compiler consumes itself (`budgets.shell.max_pinned_share` makes
+ * the `short` condition in `conditions.css`). A keyed row there would never be
+ * read, so the parser refuses one.
+ */
+export const UNKEYED_FAMILIES = ["shell"] as const;
+
 /** The wildcard a row with no register or no role carries. */
 export const ANY = "*";
 
@@ -53,6 +60,9 @@ export function parseBudgetKey(path: string): BudgetKey | string {
     return `leaf ${path}: a budget is keyed by at most a register and a role (budgets.<family>[.<register>[.<role>]].<leaf>); found ${middle.length} keys`;
   }
   const [register, role] = middle;
+  if (middle.length > 0 && (UNKEYED_FAMILIES as readonly string[]).includes(family)) {
+    return `leaf ${path}: the ${family} family is read by the compiler itself at its unkeyed path (budgets.${family}.${measure}), so a register or role key there would be accepted and never applied; state it unkeyed`;
+  }
   if (register !== undefined && !(BUDGET_REGISTERS as readonly string[]).includes(register)) {
     return `leaf ${path}: ${JSON.stringify(register)} is not a register; the segment after the family is one of ${BUDGET_REGISTERS.join(", ")} (or omit it for every register)`;
   }

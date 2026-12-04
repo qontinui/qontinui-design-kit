@@ -49,6 +49,8 @@ test("the source refuses a segment that is not a register, a role id that is mal
   refuse({ density: { operate: { "Dev Ops": { min_records_visible: leaf(15) } } } }, '"Dev Ops" is not a role id');
   refuse({ density: { operate: { a: { b: { min_records_visible: leaf(15) } } } } }, "at most a register and a role");
   refuse({ min_records_visible: leaf(15) }, "a budget sits in a family");
+  // The compiler reads budgets.shell.max_pinned_share itself (conditions.css); a keyed one would never apply.
+  refuse({ shell: { operate: { max_pinned_share: leaf(0.2) } } }, "the shell family is read by the compiler itself at its unkeyed path");
 });
 
 test("an override that bounds the other way is refused: a floor cannot become a ceiling for one register", () => {
@@ -95,8 +97,9 @@ test("the example's operate floor compiles with bound min, its key, its viewport
       bound: "min",
       source: "draft",
       source_detail: "authored(design-kit-example-source)",
-      // printf 'budgets.density.operate.min_records_visible\n15' | sha256sum | cut -c1-16
-      check_version: "58157e9007920c6e",
+      // The viewport is part of the check:
+      // printf 'budgets.density.operate.min_records_visible\n{"value":15,"viewport":{"width":1920,"height":1080}}' | sha256sum | cut -c1-16
+      check_version: "e92b79e07e8f7278",
       stage: "draft",
       family: "density",
       measure: "min_records_visible",
@@ -173,6 +176,8 @@ test("effectiveBudgets picks the role's row over the register's over the * row, 
     });
     // The craft bands hold for every register.
     assert.ok(effectiveBudgets(b, "experience").some((e) => e.check === "craft.line-height.min"));
+    // A misspelt register is refused, not answered with the * rows.
+    assert.throws(() => effectiveBudgets(b, "operations"), /"operations" is not a register/);
   } finally {
     c.cleanup();
   }
@@ -216,6 +221,38 @@ test("diff --base reports a lowered register floor as LOOSENED and a raised one 
   assert.deepEqual(raised.lines, ["design-kit: no loosened budget or threshold"]);
   const withdrawn = await diffLines((j) => delete j.budgets.density.operate);
   assert.deepEqual(withdrawn.lines, ["LOOSENED budgets.density.operate.min_records_visible 15 -> removed"]);
+});
+
+test("diff --base reports a NEW override looser than the row it overrides, and not a stricter one", async () => {
+  // Role override below the register's floor of 15.
+  const role = await diffLines((j) => (j.budgets.density.operate.reviewer = { min_records_visible: leaf(2) }));
+  assert.equal(role.code, 0);
+  assert.deepEqual(role.lines, [
+    "LOOSENED budgets.density.operate.reviewer.min_records_visible 15 -> 2 (new override of budgets.density.operate.min_records_visible)",
+  ]);
+  // Register override above the * ceiling of 24.
+  const reg = await diffLines((j) => (j.budgets.density.read = { max_interactive_per_viewport: leaf(500) }));
+  assert.deepEqual(reg.lines, [
+    "LOOSENED budgets.density.read.max_interactive_per_viewport 24 -> 500 (new override of budgets.density.max_interactive_per_viewport)",
+  ]);
+  // A stricter override loosens nothing.
+  const strict = await diffLines((j) => (j.budgets.density.operate.reviewer = { min_records_visible: leaf(30) }));
+  assert.deepEqual(strict.lines, ["design-kit: no loosened budget or threshold"]);
+});
+
+test("a floor moved to another viewport changes its check_version and diff lists it MOVED", async () => {
+  const j = exampleJson();
+  j.budgets.density.operate.min_records_visible.$extensions.qontinui.viewport = "3840x2160";
+  const c = await compileJson(j, "viewport-version");
+  try {
+    // printf 'budgets.density.operate.min_records_visible\n{"value":15,"viewport":{"width":3840,"height":2160}}' | sha256sum | cut -c1-16
+    assert.equal(pick(budgetsOf(c), "budgets.density.operate.min_records_visible").check_version, "3d4639694482d4a6");
+  } finally {
+    c.cleanup();
+  }
+  const moved = await diffLines((x) => (x.budgets.density.operate.min_records_visible.$extensions.qontinui.viewport = "3840x2160"));
+  assert.equal(moved.code, 0);
+  assert.deepEqual(moved.lines, ["MOVED budgets.density.operate.min_records_visible 15 at 1920x1080 -> 15 at 3840x2160 (viewport changed)"]);
 });
 
 test("the example source on disk carries the floor (the file the tests and consumers copy from)", () => {
