@@ -357,6 +357,18 @@
             "source": "authored(design-kit-example-source)"
           }
         }
+      },
+      "operate": {
+        "min_records_visible": {
+          "$type": "number",
+          "$value": 15,
+          "$extensions": {
+            "qontinui": {
+              "source": "authored(design-kit-example-source)",
+              "viewport": "1920x1080"
+            }
+          }
+        }
       }
     },
     "first_viewport": {

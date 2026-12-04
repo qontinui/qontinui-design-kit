@@ -15,7 +15,9 @@ export { loadTokenPackage, tokenLeaves, TOKEN_PACKAGE } from "./adapters/design-
 // Phase 4: the guide, budgets and thresholds, the computed stage, the diff and the class lint.
 export { buildGuide, emitGuide, guideFileName, canonical, atRoot, headingSizes, GUIDE_VERSION } from "./emit/guide.js";
 export type { StyleGuideConfig, StyleRule, StyleConstraint, DesignTokens } from "./emit/guide.js";
-export { budgetEntries, emitBudgets, emitThresholds, UNDECLARED_IMAGERY_THRESHOLDS } from "./emit/budgets.js";
+export { budgetEntries, effectiveBudgets, emitBudgets, emitThresholds, UNDECLARED_IMAGERY_THRESHOLDS } from "./emit/budgets.js";
+export { ANY, BUDGET_REGISTERS, parseBudgetKey } from "./source/budget-key.js";
+export type { BudgetKey, BudgetRegister, Viewport } from "./source/budget-key.js";
 export type { ThresholdEntry } from "./emit/budgets.js";
 export { checkVersion, stageOf, sourceOf, boundOf, loadEvidence } from "./threshold/stage.js";
 export type { Stage, Evidence, EvidenceRecord } from "./threshold/stage.js";

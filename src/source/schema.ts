@@ -66,6 +66,8 @@ export interface Leaf {
   inputs: Record<string, unknown> | null;
   /** Which way a threshold or budget is permissive (`$extensions.qontinui.bound`); absent: inferred from the leaf name. */
   bound?: "max" | "min" | "none";
+  /** The viewport a budget is measured at (`$extensions.qontinui.viewport`, `budgets` group only). */
+  viewport?: { width: number; height: number };
 }
 
 /** The groups an `import` entry may ask a package adapter for. */

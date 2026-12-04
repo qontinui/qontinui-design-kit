@@ -15,6 +15,8 @@ import {
   type Source,
   type ValueType,
 } from "./schema.js";
+import { boundOf } from "../threshold/stage.js";
+import { parseBudgetKey, parseViewport, type Viewport } from "./budget-key.js";
 import { aliasTarget } from "./value.js";
 
 type Json = Record<string, unknown>;
@@ -195,6 +197,20 @@ function walk(
     if (bound !== undefined && bound !== "max" && bound !== "min" && bound !== "none") {
       problems.push(`leaf ${dotted}: bound must be "max", "min" or "none"`);
     }
+    if (group === "budgets") {
+      const key = parseBudgetKey(dotted);
+      if (typeof key === "string") problems.push(key);
+    }
+    let viewport: Viewport | null = null;
+    if (ext?.["viewport"] !== undefined) {
+      if (group !== "budgets") {
+        problems.push(`leaf ${dotted}: viewport is carried only by a budget (it says at which viewport the budget is measured)`);
+      } else {
+        const v = parseViewport(dotted, ext["viewport"]);
+        if (typeof v === "string") problems.push(v);
+        else viewport = v;
+      }
+    }
     leaves.push({
       path: dotted,
       group,
@@ -204,7 +220,33 @@ function walk(
       derive,
       inputs,
       ...(bound === "max" || bound === "min" || bound === "none" ? { bound } : {}),
+      ...(viewport ? { viewport } : {}),
     });
+  }
+}
+
+/**
+ * A register- or role-keyed budget overrides the less specific rows of the same
+ * family and leaf, so it must bound the same way: a `min` row overridden by a
+ * `max` row would turn a floor into a ceiling for one role. Every row of one
+ * (family, leaf) must agree on its bound.
+ */
+function checkBudgetOverrides(leaves: Leaf[], problems: string[]): void {
+  const byMeasure = new Map<string, { path: string; bound: string }[]>();
+  for (const l of leaves) {
+    if (l.group !== "budgets") continue;
+    const key = parseBudgetKey(l.path);
+    if (typeof key === "string") continue;
+    const id = `budgets.${key.family}.${key.measure}`;
+    const rows = byMeasure.get(id) ?? [];
+    rows.push({ path: l.path, bound: boundOf(l.path, l.bound) });
+    byMeasure.set(id, rows);
+  }
+  for (const [id, rows] of byMeasure) {
+    const bounds = new Set(rows.map((r) => r.bound));
+    if (bounds.size > 1) {
+      problems.push(`${id}: its keyed rows disagree on the bound (${rows.map((r) => `${r.path} is ${r.bound}`).join(", ")}); an override keeps the direction of the row it overrides`);
+    }
   }
 }
 
@@ -247,6 +289,8 @@ export function parseSource(raw: unknown): DesignSource {
     if (seen.has(l.path)) problems.push(`duplicate leaf ${l.path}`);
     seen.add(l.path);
   }
+
+  checkBudgetOverrides(leaves, problems);
 
   if (problems.length > 0) throw new SourceError(problems);
   return { name, imports, craft: { contrastPairs: pairs }, leaves };

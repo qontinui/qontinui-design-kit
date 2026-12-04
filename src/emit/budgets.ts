@@ -1,4 +1,5 @@
 import { BANDS } from "../craft/arithmetic.js";
+import { ANY, parseBudgetKey, type BudgetRegister, type Viewport } from "../source/budget-key.js";
 import type { Leaf } from "../source/schema.js";
 import { boundOf, checkVersion, sourceOf, stageOf, type Bound, type Evidence, type Stage, type ThresholdSource } from "../threshold/stage.js";
 import { GENERATED_HEADER } from "./names.js";
@@ -15,6 +16,18 @@ export interface ThresholdEntry {
   /** A hash of the check's name and value; null when `undeclared`. */
   check_version: string | null;
   stage: Stage;
+  /** Budget rows only: the family (`density`, `first_viewport`, ...; `craft` for a craft band). */
+  family?: string;
+  /** Budget rows only: the leaf name, e.g. `min_records_visible` (for a craft band, `<band>.<min|max>`). */
+  measure?: string;
+  /** Budget rows only: the register the row holds for, or `*` for every register. */
+  register?: BudgetRegister | typeof ANY;
+  /** Budget rows only: the audience role the row holds for, or `*` for every role. */
+  role?: string;
+  /** The viewport the budget is measured at, when the source states one. */
+  viewport?: Viewport;
+  /** Why an `undeclared` row has no value, when the source says. */
+  reason?: string;
 }
 
 /**
@@ -37,6 +50,7 @@ function entryFor(l: Leaf, ev: Evidence): ThresholdEntry {
   const undeclared = source === "undeclared";
   const value = undeclared ? null : l.value;
   const version = undeclared ? null : checkVersion(l.path, value);
+  const reason = undeclared && typeof l.inputs?.["reason"] === "string" ? (l.inputs["reason"] as string) : null;
   return {
     check: l.path,
     value,
@@ -45,7 +59,18 @@ function entryFor(l: Leaf, ev: Evidence): ThresholdEntry {
     source_detail: spelling(l),
     check_version: version,
     stage: stageOf(source, version ?? "", ev),
+    ...keyOf(l.path),
+    ...(l.viewport ? { viewport: l.viewport } : {}),
+    ...(reason !== null ? { reason } : {}),
   };
+}
+
+/** The key fields of a budget row; nothing for a path outside `budgets` (the parser has refused a malformed one). */
+function keyOf(path: string): Pick<ThresholdEntry, "family" | "measure" | "register" | "role"> {
+  if (!path.startsWith("budgets.")) return {};
+  const key = parseBudgetKey(path);
+  if (typeof key === "string") return {};
+  return { family: key.family, measure: key.measure, register: key.register, role: key.role };
 }
 
 /** The craft bands as `draft` thresholds of the budget group (plan D5). */
@@ -60,7 +85,19 @@ function craftEntries(ev: Evidence): ThresholdEntry[] {
       if (value === null) continue;
       const check = `craft.${name}.${edge}`;
       const version = checkVersion(check, value);
-      out.push({ check, value, bound, source: "draft", source_detail: "derived(craft-band)", check_version: version, stage: stageOf("draft", version, ev) });
+      out.push({
+        check,
+        value,
+        bound,
+        source: "draft",
+        source_detail: "derived(craft-band)",
+        check_version: version,
+        stage: stageOf("draft", version, ev),
+        family: "craft",
+        measure: `${name}.${edge}`,
+        register: ANY,
+        role: ANY,
+      });
     }
   }
   return out;
@@ -85,6 +122,30 @@ export function budgetEntries(leaves: Leaf[], ev: Evidence): BudgetFiles {
     thresholds.push({ check: p, value: null, bound: boundOf(p, undefined), source: "undeclared", source_detail: "undeclared", check_version: null, stage: "undeclared" });
   }
   return { budgets: budgets.sort(byCheck), thresholds: thresholds.sort(byCheck) };
+}
+
+const specificity = (e: ThresholdEntry): number => (e.role !== undefined && e.role !== ANY ? 2 : e.register !== undefined && e.register !== ANY ? 1 : 0);
+
+/**
+ * The budget rows that hold for one register and one role: for each family and
+ * leaf, the most specific row that applies (the role's row for that register,
+ * else the register's row, else the `*` row). A row keyed to another register
+ * or another role never applies. Pass `*` as the role to read only the rows
+ * that hold for every role of the register.
+ */
+export function effectiveBudgets(entries: readonly ThresholdEntry[], register: BudgetRegister, role: string = ANY): ThresholdEntry[] {
+  const best = new Map<string, ThresholdEntry>();
+  for (const e of entries) {
+    if (e.family === undefined || e.measure === undefined) continue;
+    const r = e.register ?? ANY;
+    const ro = e.role ?? ANY;
+    if (r !== ANY && r !== register) continue;
+    if (ro !== ANY && ro !== role) continue;
+    const id = `${e.family}\u0000${e.measure}`;
+    const held = best.get(id);
+    if (held === undefined || specificity(e) > specificity(held)) best.set(id, e);
+  }
+  return [...best.values()].sort(byCheck);
 }
 
 /** `design-budgets.json`: the density budget and first-viewport counts, with the craft bands. */
