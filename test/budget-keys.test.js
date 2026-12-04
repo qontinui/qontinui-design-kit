@@ -191,8 +191,8 @@ function git(dir, ...args) {
   return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
-async function diffLines(mutate) {
-  const c = await compileJson(exampleJson(), "floor-diff");
+async function diffLines(mutate, start = exampleJson()) {
+  const c = await compileJson(start, "floor-diff");
   const lines = [];
   const cli = (...a) => main([...a, "--root", c.dir], (s) => lines.push(s));
   const saved = process.env.GITHUB_STEP_SUMMARY;
@@ -300,6 +300,34 @@ test("a keyed row with no viewport inherits its parent's, into check_version and
   } finally {
     c.cleanup();
   }
+});
+
+test("inheritance reaches two levels: a role row under a register row with no viewport takes the * row's", async () => {
+  const j = exampleJson();
+  j.budgets.density.min_x = leaf(10, { viewport: "1920x1080" });
+  j.budgets.density.operate.min_x = leaf(12);
+  j.budgets.density.operate.reviewer = { min_x: leaf(14) };
+  const c = await compileJson(j, "inherit2");
+  try {
+    const b = budgetsOf(c);
+    for (const check of ["budgets.density.operate.min_x", "budgets.density.operate.reviewer.min_x"]) {
+      const r = pick(b, check);
+      assert.deepEqual(r.viewport, { width: 1920, height: 1080 }, check);
+      assert.equal(r.viewport_from, "budgets.density.min_x", check);
+    }
+  } finally {
+    c.cleanup();
+  }
+});
+
+test("a parent's viewport move lists each inheriting row with where its viewport came from", async () => {
+  const start = exampleJson();
+  start.budgets.density.operate.reviewer = { min_records_visible: leaf(20) };
+  const moved = await diffLines((x) => (x.budgets.density.operate.min_records_visible.$extensions.qontinui.viewport = "3840x2160"), start);
+  assert.deepEqual(moved.lines, [
+    "MOVED budgets.density.operate.min_records_visible 15 at 1920x1080 -> 15 at 3840x2160 (viewport changed)",
+    "MOVED budgets.density.operate.reviewer.min_records_visible 20 at 1920x1080 -> 20 at 3840x2160 (viewport changed; inherited from budgets.density.operate.min_records_visible)",
+  ]);
 });
 
 test("a viewport added or dropped beside a permissive value move is LOOSENED, not hidden as MOVED", async () => {

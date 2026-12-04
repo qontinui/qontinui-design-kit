@@ -41,7 +41,10 @@ export function compareBounds(base: readonly ThresholdEntry[], now: readonly Thr
     // and which one is looser depends on the measure, so it is listed, not claimed,
     // whatever the value did.
     if (showViewport(b) !== showViewport(n)) {
-      moves.push(viewportMove(b.check, b, n, bound, "viewport changed"));
+      // A row that inherits its viewport moves when its parent's does: say so, or
+      // a reader hunts for an edit to this row that is not there.
+      const inherited = n.viewport_from ?? b.viewport_from;
+      moves.push(viewportMove(b.check, b, n, bound, inherited ? `viewport changed; inherited from ${inherited}` : "viewport changed"));
       continue;
     }
     if (n.value === b.value) continue;
