@@ -1,5 +1,5 @@
 import { BANDS } from "../craft/arithmetic.js";
-import { ANY, BUDGET_REGISTERS, parseBudgetKey, type BudgetRegister, type Viewport } from "../source/budget-key.js";
+import { ANY, BUDGET_REGISTERS, isRoleId, parseBudgetKey, type BudgetRegister, type Viewport } from "../source/budget-key.js";
 import type { Leaf } from "../source/schema.js";
 import { boundOf, checkVersion, sourceOf, stageOf, type Bound, type Evidence, type Stage, type ThresholdSource } from "../threshold/stage.js";
 import { GENERATED_HEADER } from "./names.js";
@@ -141,7 +141,9 @@ export function effectiveBudgets(entries: readonly ThresholdEntry[], register: B
   if (!(BUDGET_REGISTERS as readonly string[]).includes(register)) {
     throw new Error(`effectiveBudgets: ${JSON.stringify(register)} is not a register; one of ${BUDGET_REGISTERS.join(", ")}`);
   }
-  if (typeof role !== "string" || role === "") throw new Error(`effectiveBudgets: role must be a role id or "*"`);
+  if (role !== ANY && !isRoleId(role)) {
+    throw new Error(`effectiveBudgets: ${JSON.stringify(role)} is not a role id (lowercase, starting with a letter: letters, digits, - and _) or "*"`);
+  }
   const best = new Map<string, ThresholdEntry>();
   for (const e of entries) {
     if (e.family === undefined || e.measure === undefined) continue;

@@ -37,14 +37,14 @@ export function compareBounds(base: readonly ThresholdEntry[], now: readonly Thr
       if (bound !== "none") moves.push({ kind: "LOOSENED", check: b.check, from: show(b.value), to: n === undefined ? "removed" : "undeclared" });
       continue;
     }
-    if (n.value === b.value) {
-      // Same value at another viewport is another bound ("15 at 1080p" is not "15 at 4K"),
-      // and which one is looser depends on the measure, so it is listed, not claimed.
-      if (showViewport(b) !== showViewport(n)) {
-        moves.push({ kind: "MOVED", check: b.check, from: `${show(b.value)} at ${showViewport(b)}`, to: `${show(n.value)} at ${showViewport(n)}`, note: "viewport changed" });
-      }
+    // A bound at another viewport is another bound ("15 at 1080p" is not "15 at 4K"),
+    // and which one is looser depends on the measure, so it is listed, not claimed,
+    // whatever the value did.
+    if (showViewport(b) !== showViewport(n)) {
+      moves.push({ kind: "MOVED", check: b.check, from: `${show(b.value)} at ${showViewport(b)}`, to: `${show(n.value)} at ${showViewport(n)}`, note: "viewport changed" });
       continue;
     }
+    if (n.value === b.value) continue;
     if (typeof b.value === "number" && typeof n.value === "number" && bound !== "none") {
       const looser = bound === "max" ? n.value > b.value : n.value < b.value;
       if (looser) moves.push({ kind: "LOOSENED", check: b.check, from: show(b.value), to: show(n.value) });
@@ -55,13 +55,24 @@ export function compareBounds(base: readonly ThresholdEntry[], now: readonly Thr
   // A register- or role-keyed row that is new overrides a row the base already
   // resolved for that screen. When it is more permissive than that row, the
   // screen's bound loosened, even though no existing check moved.
+  // An undeclared override withdraws the bound for that screen; one at another
+  // viewport cannot be compared with its parent, so it is listed, not claimed.
   for (const n of now) {
-    if (before.has(n.check) || n.family === undefined || n.measure === undefined) continue;
-    if (typeof n.value !== "number" || n.bound === "none") continue;
+    if (before.has(n.check) || n.family === undefined || n.measure === undefined || n.bound === "none") continue;
     const parent = overriddenRow(base, n);
-    if (parent === null || typeof parent.value !== "number" || parent.bound !== n.bound) continue;
+    if (parent === null || parent.bound === "none") continue;
+    const note = `new override of ${parent.check}`;
+    if (n.value === null || n.value === undefined) {
+      moves.push({ kind: "LOOSENED", check: n.check, from: show(parent.value), to: "undeclared", note });
+      continue;
+    }
+    if (showViewport(parent) !== showViewport(n)) {
+      moves.push({ kind: "MOVED", check: n.check, from: `${show(parent.value)} at ${showViewport(parent)}`, to: `${show(n.value)} at ${showViewport(n)}`, note: `${note}; viewport differs from it` });
+      continue;
+    }
+    if (typeof n.value !== "number" || typeof parent.value !== "number" || parent.bound !== n.bound) continue;
     const looser = n.bound === "max" ? n.value > parent.value : n.value < parent.value;
-    if (looser) moves.push({ kind: "LOOSENED", check: n.check, from: show(parent.value), to: show(n.value), note: `new override of ${parent.check}` });
+    if (looser) moves.push({ kind: "LOOSENED", check: n.check, from: show(parent.value), to: show(n.value), note });
   }
   return moves.sort((a, b) => (a.check < b.check ? -1 : a.check > b.check ? 1 : 0));
 }

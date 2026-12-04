@@ -178,6 +178,8 @@ test("effectiveBudgets picks the role's row over the register's over the * row, 
     assert.ok(effectiveBudgets(b, "experience").some((e) => e.check === "craft.line-height.min"));
     // A misspelt register is refused, not answered with the * rows.
     assert.throws(() => effectiveBudgets(b, "operations"), /"operations" is not a register/);
+    // A malformed role is refused too, not answered with the register's rows.
+    assert.throws(() => effectiveBudgets(b, "operate", "Reviewer"), /"Reviewer" is not a role id/);
   } finally {
     c.cleanup();
   }
@@ -225,7 +227,7 @@ test("diff --base reports a lowered register floor as LOOSENED and a raised one 
 
 test("diff --base reports a NEW override looser than the row it overrides, and not a stricter one", async () => {
   // Role override below the register's floor of 15.
-  const role = await diffLines((j) => (j.budgets.density.operate.reviewer = { min_records_visible: leaf(2) }));
+  const role = await diffLines((j) => (j.budgets.density.operate.reviewer = { min_records_visible: leaf(2, { viewport: "1920x1080" }) }));
   assert.equal(role.code, 0);
   assert.deepEqual(role.lines, [
     "LOOSENED budgets.density.operate.reviewer.min_records_visible 15 -> 2 (new override of budgets.density.operate.min_records_visible)",
@@ -235,9 +237,26 @@ test("diff --base reports a NEW override looser than the row it overrides, and n
   assert.deepEqual(reg.lines, [
     "LOOSENED budgets.density.read.max_interactive_per_viewport 24 -> 500 (new override of budgets.density.max_interactive_per_viewport)",
   ]);
+  // An undeclared override withdraws the screen's floor.
+  const withdrawn = await diffLines(
+    (j) => (j.budgets.density.operate.reviewer = { min_records_visible: { $type: "number", $extensions: { qontinui: { source: "undeclared" } } } }),
+  );
+  assert.deepEqual(withdrawn.lines, [
+    "LOOSENED budgets.density.operate.reviewer.min_records_visible 15 -> undeclared (new override of budgets.density.operate.min_records_visible)",
+  ]);
+  // An override at another viewport than its parent is listed, not claimed either way.
+  const cross = await diffLines((j) => (j.budgets.density.operate.reviewer = { min_records_visible: leaf(10, { viewport: "1280x720" }) }));
+  assert.deepEqual(cross.lines, [
+    "MOVED budgets.density.operate.reviewer.min_records_visible 15 at 1920x1080 -> 10 at 1280x720 (new override of budgets.density.operate.min_records_visible; viewport differs from it)",
+  ]);
   // A stricter override loosens nothing.
-  const strict = await diffLines((j) => (j.budgets.density.operate.reviewer = { min_records_visible: leaf(30) }));
+  const strict = await diffLines((j) => (j.budgets.density.operate.reviewer = { min_records_visible: leaf(30, { viewport: "1920x1080" }) }));
   assert.deepEqual(strict.lines, ["design-kit: no loosened budget or threshold"]);
+  // An override that states no viewport under a parent that does is not measured the same way: listed.
+  const bare = await diffLines((j) => (j.budgets.density.operate.reviewer = { min_records_visible: leaf(2) }));
+  assert.deepEqual(bare.lines, [
+    "MOVED budgets.density.operate.reviewer.min_records_visible 15 at 1920x1080 -> 2 at no viewport (new override of budgets.density.operate.min_records_visible; viewport differs from it)",
+  ]);
 });
 
 test("a floor moved to another viewport changes its check_version and diff lists it MOVED", async () => {
@@ -253,6 +272,12 @@ test("a floor moved to another viewport changes its check_version and diff lists
   const moved = await diffLines((x) => (x.budgets.density.operate.min_records_visible.$extensions.qontinui.viewport = "3840x2160"));
   assert.equal(moved.code, 0);
   assert.deepEqual(moved.lines, ["MOVED budgets.density.operate.min_records_visible 15 at 1920x1080 -> 15 at 3840x2160 (viewport changed)"]);
+  // A value change that reads stricter does not hide the viewport move.
+  const both = await diffLines((x) => {
+    x.budgets.density.operate.min_records_visible.$value = 16;
+    x.budgets.density.operate.min_records_visible.$extensions.qontinui.viewport = "3840x2160";
+  });
+  assert.deepEqual(both.lines, ["MOVED budgets.density.operate.min_records_visible 15 at 1920x1080 -> 16 at 3840x2160 (viewport changed)"]);
 });
 
 test("the example source on disk carries the floor (the file the tests and consumers copy from)", () => {

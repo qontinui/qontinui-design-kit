@@ -24,6 +24,11 @@ export type BudgetRegister = (typeof BUDGET_REGISTERS)[number];
 /** An audience role id: lowercase, starting with a letter, then letters, digits, `-` or `_`. */
 const ROLE_RE = /^[a-z][a-z0-9_-]*$/;
 
+/** Whether `role` is a role id the parser would accept as a key. */
+export function isRoleId(role: unknown): role is string {
+  return typeof role === "string" && ROLE_RE.test(role);
+}
+
 /**
  * Families the compiler consumes itself (`budgets.shell.max_pinned_share` makes
  * the `short` condition in `conditions.css`). A keyed row there would never be
