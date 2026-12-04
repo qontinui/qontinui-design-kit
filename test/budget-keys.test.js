@@ -252,10 +252,10 @@ test("diff --base reports a NEW override looser than the row it overrides, and n
   // A stricter override loosens nothing.
   const strict = await diffLines((j) => (j.budgets.density.operate.reviewer = { min_records_visible: leaf(30, { viewport: "1920x1080" }) }));
   assert.deepEqual(strict.lines, ["design-kit: no loosened budget or threshold"]);
-  // An override that states no viewport under a parent that does is not measured the same way: listed.
+  // An override that states no viewport is measured where its parent is (it inherits 1920x1080), so it compares.
   const bare = await diffLines((j) => (j.budgets.density.operate.reviewer = { min_records_visible: leaf(2) }));
   assert.deepEqual(bare.lines, [
-    "MOVED budgets.density.operate.reviewer.min_records_visible 15 at 1920x1080 -> 2 at no viewport (new override of budgets.density.operate.min_records_visible; viewport differs from it)",
+    "LOOSENED budgets.density.operate.reviewer.min_records_visible 15 -> 2 (new override of budgets.density.operate.min_records_visible)",
   ]);
 });
 
@@ -278,6 +278,44 @@ test("a floor moved to another viewport changes its check_version and diff lists
     x.budgets.density.operate.min_records_visible.$extensions.qontinui.viewport = "3840x2160";
   });
   assert.deepEqual(both.lines, ["MOVED budgets.density.operate.min_records_visible 15 at 1920x1080 -> 16 at 3840x2160 (viewport changed)"]);
+});
+
+test("a keyed row with no viewport inherits its parent's, into check_version and into effectiveBudgets", async () => {
+  const j = exampleJson();
+  j.budgets.density.operate.reviewer = { min_records_visible: leaf(20) };
+  const c = await compileJson(j, "inherit");
+  try {
+    const b = budgetsOf(c);
+    const r = pick(b, "budgets.density.operate.reviewer.min_records_visible");
+    assert.deepEqual(r.viewport, { width: 1920, height: 1080 });
+    assert.equal(r.viewport_from, "budgets.density.operate.min_records_visible");
+    // printf 'budgets.density.operate.reviewer.min_records_visible\n{"value":20,"viewport":{"width":1920,"height":1080}}' | sha256sum | cut -c1-16
+    assert.equal(r.check_version, "7478c80cfea9e21c");
+    const resolved = effectiveBudgets(b, "operate", "reviewer").find((e) => e.measure === "min_records_visible");
+    assert.deepEqual([resolved.check, resolved.viewport], [r.check, { width: 1920, height: 1080 }]);
+    // The unkeyed ceiling has no viewport and inherits none: its hash is the value-only one.
+    const top = pick(b, "budgets.density.max_interactive_per_viewport");
+    assert.equal(top.viewport, undefined);
+    assert.equal(top.check_version, "b27242763d4a274b");
+  } finally {
+    c.cleanup();
+  }
+});
+
+test("a viewport added or dropped beside a permissive value move is LOOSENED, not hidden as MOVED", async () => {
+  const dropped = await diffLines((j) => {
+    j.budgets.density.operate.min_records_visible.$value = 2;
+    delete j.budgets.density.operate.min_records_visible.$extensions.qontinui.viewport;
+  });
+  assert.deepEqual(dropped.lines, ["LOOSENED budgets.density.operate.min_records_visible 15 at 1920x1080 -> 2 at no viewport (viewport changed)"]);
+  const added = await diffLines((j) => {
+    j.budgets.density.max_interactive_per_viewport.$value = 500;
+    j.budgets.density.max_interactive_per_viewport.$extensions.qontinui.viewport = "1920x1080";
+  });
+  assert.deepEqual(added.lines, ["LOOSENED budgets.density.max_interactive_per_viewport 24 at no viewport -> 500 at 1920x1080 (viewport changed)"]);
+  // Stricter with a one-sided change: listed, not claimed.
+  const stricter = await diffLines((j) => delete j.budgets.density.operate.min_records_visible.$extensions.qontinui.viewport);
+  assert.deepEqual(stricter.lines, ["MOVED budgets.density.operate.min_records_visible 15 at 1920x1080 -> 15 at no viewport (viewport changed)"]);
 });
 
 test("the example source on disk carries the floor (the file the tests and consumers copy from)", () => {

@@ -41,7 +41,7 @@ export function compareBounds(base: readonly ThresholdEntry[], now: readonly Thr
     // and which one is looser depends on the measure, so it is listed, not claimed,
     // whatever the value did.
     if (showViewport(b) !== showViewport(n)) {
-      moves.push({ kind: "MOVED", check: b.check, from: `${show(b.value)} at ${showViewport(b)}`, to: `${show(n.value)} at ${showViewport(n)}`, note: "viewport changed" });
+      moves.push(viewportMove(b.check, b, n, bound, "viewport changed"));
       continue;
     }
     if (n.value === b.value) continue;
@@ -67,7 +67,7 @@ export function compareBounds(base: readonly ThresholdEntry[], now: readonly Thr
       continue;
     }
     if (showViewport(parent) !== showViewport(n)) {
-      moves.push({ kind: "MOVED", check: n.check, from: `${show(parent.value)} at ${showViewport(parent)}`, to: `${show(n.value)} at ${showViewport(n)}`, note: `${note}; viewport differs from it` });
+      moves.push(viewportMove(n.check, parent, n, n.bound, `${note}; viewport differs from it`));
       continue;
     }
     if (typeof n.value !== "number" || typeof parent.value !== "number" || parent.bound !== n.bound) continue;
@@ -75,6 +75,23 @@ export function compareBounds(base: readonly ThresholdEntry[], now: readonly Thr
     if (looser) moves.push({ kind: "LOOSENED", check: n.check, from: show(parent.value), to: show(n.value), note });
   }
   return moves.sort((a, b) => (a.check < b.check ? -1 : a.check > b.check ? 1 : 0));
+}
+
+/**
+ * A bound whose viewport changed. Two different stated viewports cannot be
+ * compared, so that is `MOVED`. When only one side states a viewport, the
+ * value still moved in a direction, and a move toward permissive is claimed
+ * `LOOSENED` (a lowered floor stays a lowered floor whether or not a viewport
+ * was added or dropped beside it).
+ */
+function viewportMove(check: string, from: ThresholdEntry, to: ThresholdEntry, bound: ThresholdEntry["bound"], note: string): Move {
+  const moved = { check, from: `${show(from.value)} at ${showViewport(from)}`, to: `${show(to.value)} at ${showViewport(to)}`, note };
+  const oneSided = !from.viewport !== !to.viewport;
+  if (oneSided && bound !== "none" && typeof from.value === "number" && typeof to.value === "number") {
+    const looser = bound === "max" ? to.value > from.value : to.value < from.value;
+    if (looser) return { kind: "LOOSENED", ...moved };
+  }
+  return { kind: "MOVED", ...moved };
 }
 
 const showViewport = (e: ThresholdEntry): string => (e.viewport ? `${e.viewport.width}x${e.viewport.height}` : "no viewport");

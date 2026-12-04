@@ -24,8 +24,10 @@ export interface ThresholdEntry {
   register?: BudgetRegister | typeof ANY;
   /** Budget rows only: the audience role the row holds for, or `*` for every role. */
   role?: string;
-  /** The viewport the budget is measured at, when the source states one. */
+  /** The viewport the budget is measured at: the row's own, or the one it inherits (see `viewport_from`). */
   viewport?: Viewport;
+  /** Set when the viewport is inherited: the check of the less specific row it came from. */
+  viewport_from?: string;
   /** Why an `undeclared` row has no value, when the source says. */
   reason?: string;
 }
@@ -113,8 +115,42 @@ export interface BudgetFiles {
   thresholds: ThresholdEntry[];
 }
 
+/**
+ * A keyed row that states no viewport is measured where the row it overrides
+ * is: it inherits the viewport of its register's row (every role), else of the
+ * `*` row. An absent viewport is unspecified, not a different one. The
+ * inherited viewport enters `check_version` like a stated one, so moving the
+ * parent's viewport moves the override's check too. Unkeyed rows inherit
+ * nothing, so their hash is unchanged.
+ */
+function inheritViewports(budgets: ThresholdEntry[], ev: Evidence): void {
+  const row = (family: string, measure: string, register: string, role: string): ThresholdEntry | undefined =>
+    budgets.find((e) => e.family === family && e.measure === measure && (e.register ?? ANY) === register && (e.role ?? ANY) === role);
+  for (const e of budgets) {
+    if (e.viewport || e.family === undefined || e.measure === undefined) continue;
+    const chain: [string, string][] = [];
+    if ((e.role ?? ANY) !== ANY) chain.push([e.register ?? ANY, ANY]);
+    if ((e.register ?? ANY) !== ANY) chain.push([ANY, ANY]);
+    for (const [register, role] of chain) {
+      const parent = row(e.family, e.measure, register, role);
+      if (!parent?.viewport) continue;
+      e.viewport = parent.viewport;
+      e.viewport_from = parent.viewport_from ?? parent.check;
+      if (e.source !== "undeclared") {
+        const version = checkVersion(e.check, { value: e.value, viewport: e.viewport });
+        e.check_version = version;
+        e.stage = stageOf(e.source, version, ev);
+      }
+      break;
+    }
+  }
+}
+
 export function budgetEntries(leaves: Leaf[], ev: Evidence): BudgetFiles {
   const budgets = leaves.filter((l) => l.group === "budgets").map((l) => entryFor(l, ev));
+  // Register rows first, so a role row inherits through its register row's own (possibly inherited) viewport.
+  inheritViewports(budgets.filter((e) => (e.role ?? ANY) === ANY), ev);
+  inheritViewports(budgets, ev);
   budgets.push(...craftEntries(ev));
   const stated = new Set(leaves.map((l) => l.path));
   const thresholds = leaves
