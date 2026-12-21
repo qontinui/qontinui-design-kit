@@ -5,11 +5,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { buildGuide, canonical, checkVersion, compareBounds, lintText, stageOf } from "../dist/index.js";
 import { main } from "../dist/cli.js";
 import { validateElements, verdictPassed } from "../dist/validate/guide.js";
 import { compileJson, exampleJson, tmpDir } from "./kit-helpers.js";
+
+const uiBridgeVersion = createRequire(import.meta.url)("@qontinui/ui-bridge/package.json").version;
 
 const ROLES = ["surface", "text", "muted", "accent", "accent-text", "control", "control-text", "border", "field", "field-text", "link"];
 const HEX = { surface: "#ffffff", text: "#111111", muted: "#777777", accent: "#0044cc", "accent-text": "#ffffff", control: "#eeeeee", "control-text": "#111111", border: "#999999", field: "#fafafa", "field-text": "#111111", link: "#0044cc" };
@@ -296,6 +299,13 @@ test("validateElement (published @qontinui/ui-bridge) passes a conforming elemen
       ],
     ];
     for (const [what, el, expected] of seeded) assert.deepEqual(await failing(el), expected, what);
+
+    // From 0.88.0 a property the element lacks, and a rule with no constraints, are `unknown`: the message says so.
+    const threeState = Number(uiBridgeVersion.split(".")[1]) >= 88;
+    const undeclared = await validateElements(guide, guide.rules, [{ ...conforming(), customProperties: {} }]);
+    for (const f of undeclared) for (const m of f.messages) assert.match(m, threeState ? /^unknown\(input_missing\): / : /^Expected /);
+    const empty = await validateElements(guide, [{ ...guide.rules[0], constraints: [] }], [conforming()]);
+    assert.deepEqual(empty.map((f) => f.messages), threeState ? [["unknown(no_expectation): the rule could not be judged"]] : []);
   } finally {
     c.cleanup();
   }

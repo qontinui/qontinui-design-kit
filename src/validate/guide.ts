@@ -112,9 +112,9 @@ interface StyleVerdict {
 }
 
 /**
- * Only an explicit pass passes: an `unknown` (a property the element does not carry, a token
- * that does not resolve) is reported beside the failures, as it was before 0.88.0. A verdict
- * with neither field is a shape this kit cannot read, so it throws rather than fail every rule.
+ * Only an explicit pass passes: an `unknown` (say, a property the element does not carry, a
+ * violation before 0.88.0) is reported beside the failures. A verdict with neither field is a
+ * shape this kit cannot read, so it throws rather than fail every rule.
  */
 export function verdictPassed(v: StyleVerdict): boolean {
   if (v.outcome !== undefined) return v.outcome === "passed";
@@ -122,9 +122,19 @@ export function verdictPassed(v: StyleVerdict): boolean {
   throw new Error("validateElement returned a verdict with neither `outcome` nor `passed`: this @qontinui/ui-bridge is not one design-kit can read");
 }
 
-function failureMessage(c: StyleVerdict & { message?: string; constraint: { property: string } }): string {
-  const said = c.message ?? `${c.constraint.property} failed`;
-  return c.outcome === "unknown" ? `unknown(${c.code ?? "no code"}): ${said}` : said;
+type ConstraintVerdict = StyleVerdict & { message?: string; constraint: { property: string } };
+
+/** Why a rule did not pass; a rule judged without constraints has only its own code to give. */
+function failureMessages(rule: StyleVerdict & { constraintResults: ConstraintVerdict[] }): string[] {
+  const unknown = (v: StyleVerdict) => `unknown(${v.code ?? "no code"})`;
+  const messages = rule.constraintResults
+    .filter((c) => !verdictPassed(c))
+    .map((c) => {
+      const said = c.message ?? `${c.constraint.property} failed`;
+      return c.outcome === "unknown" ? `${unknown(c)}: ${said}` : said;
+    });
+  if (messages.length > 0) return messages;
+  return [rule.outcome === "unknown" ? `${unknown(rule)}: the rule could not be judged` : "the rule failed and named no constraint"];
 }
 
 /** Run `validateElement` over elements; used by the CLI and, with synthetic elements, by the tests. */
@@ -150,7 +160,7 @@ export async function validateElementsDetailed(
         elementId: r.elementId,
         ruleId: r.ruleId,
         severity: r.severity,
-        messages: r.constraintResults.filter((c) => !verdictPassed(c)).map(failureMessage),
+        messages: failureMessages(r),
       });
     }
   }

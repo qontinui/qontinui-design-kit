@@ -129,7 +129,7 @@ npm run typecheck && npm run lint && npm test
 
 ### 0.4.1 (2026-12-22)
 
-- **`validate-guide` reads `@qontinui/ui-bridge` 0.88.0's verdicts.** 0.88.0 replaced the boolean `passed` on a style rule's result with a three-state `outcome`, inside the peer range this kit declares, so every kit through 0.4.0 reported every rule on every element as failed under it. Both shapes are read now. An `unknown` outcome is reported beside the failures with its code (`unknown(input_missing): ...`), so a button that declares no states still fails. A verdict with neither field is refused rather than read as a failure.
+- **`validate-guide` reads `@qontinui/ui-bridge` 0.88.0's verdicts.** 0.88.0 replaced the boolean `passed` on a style rule's result with a three-state `outcome`, inside the peer range this kit declares, so kits 0.2.1 through 0.4.0 reported every rule on every element as failed under it. Both shapes are read now. An `unknown` outcome is reported beside the failures with its code (`unknown(input_missing): ...`), so a button that declares no states still fails. A verdict with neither field is refused rather than read as a failure.
 - **The devDependency `@qontinui/ui-bridge` is `0.88.0`** (was `0.56.0`); CI still runs the suite a second time on the `0.54.0` floor.
 
 ### 0.4.0 (2026-12-04)

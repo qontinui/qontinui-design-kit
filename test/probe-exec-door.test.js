@@ -13,7 +13,7 @@ import { runInject, serveDir, stateDiffs } from "./inject.js";
 const PAGE = "states.html";
 
 // The installed @qontinui/ui-bridge (the peer is a range, >=0.54.0 <1; CI runs
-// this file against the 0.56.0 devDependency and the 0.54.0 floor). The
+// this file against the 0.88.0 devDependency and the 0.54.0 floor). The
 // door's focus-visible behaviour depends on it: measured 2026-11-25, 0.54.0
 // and 0.55.0 drop the request, 0.56.0 is the first version that emulates it.
 const UI_BRIDGE_VERSION = JSON.parse(
