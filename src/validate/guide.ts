@@ -101,6 +101,32 @@ export function readGuide(file: string): StyleGuideConfig {
   return g as StyleGuideConfig;
 }
 
+/**
+ * What `validateElement` says of a rule or constraint. `@qontinui/ui-bridge` 0.88.0 replaced
+ * the boolean `passed` with a three-state `outcome`; the peer range admits both shapes.
+ */
+interface StyleVerdict {
+  passed?: boolean;
+  outcome?: "passed" | "failed" | "unknown";
+  code?: string;
+}
+
+/**
+ * Only an explicit pass passes: an `unknown` (a property the element does not carry, a token
+ * that does not resolve) is reported beside the failures, as it was before 0.88.0. A verdict
+ * with neither field is a shape this kit cannot read, so it throws rather than fail every rule.
+ */
+export function verdictPassed(v: StyleVerdict): boolean {
+  if (v.outcome !== undefined) return v.outcome === "passed";
+  if (typeof v.passed === "boolean") return v.passed;
+  throw new Error("validateElement returned a verdict with neither `outcome` nor `passed`: this @qontinui/ui-bridge is not one design-kit can read");
+}
+
+function failureMessage(c: StyleVerdict & { message?: string; constraint: { property: string } }): string {
+  const said = c.message ?? `${c.constraint.property} failed`;
+  return c.outcome === "unknown" ? `unknown(${c.code ?? "no code"}): ${said}` : said;
+}
+
 /** Run `validateElement` over elements; used by the CLI and, with synthetic elements, by the tests. */
 export async function validateElements(guide: StyleGuideConfig, rules: StyleRule[], elements: unknown[]): Promise<GuideFailure[]> {
   return (await validateElementsDetailed(guide, rules, elements)).failures;
@@ -119,12 +145,12 @@ export async function validateElementsDetailed(
     const results = specs.validateElement(el as Parameters<typeof specs.validateElement>[0], rules as Parameters<typeof specs.validateElement>[1], guide.tokens as Parameters<typeof specs.validateElement>[2]);
     for (const r of results) {
       matched.add(r.ruleId);
-      if (r.passed) continue;
+      if (verdictPassed(r)) continue;
       failures.push({
         elementId: r.elementId,
         ruleId: r.ruleId,
         severity: r.severity,
-        messages: r.constraintResults.filter((c) => !c.passed).map((c) => c.message ?? `${c.constraint.property} failed`),
+        messages: r.constraintResults.filter((c) => !verdictPassed(c)).map(failureMessage),
       });
     }
   }

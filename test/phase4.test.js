@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { buildGuide, canonical, checkVersion, compareBounds, lintText, stageOf } from "../dist/index.js";
 import { main } from "../dist/cli.js";
-import { validateElements } from "../dist/validate/guide.js";
+import { validateElements, verdictPassed } from "../dist/validate/guide.js";
 import { compileJson, exampleJson, tmpDir } from "./kit-helpers.js";
 
 const ROLES = ["surface", "text", "muted", "accent", "accent-text", "control", "control-text", "border", "field", "field-text", "link"];
@@ -299,6 +299,16 @@ test("validateElement (published @qontinui/ui-bridge) passes a conforming elemen
   } finally {
     c.cleanup();
   }
+});
+
+test("verdictPassed reads both ui-bridge verdict shapes, passes only an explicit pass, and refuses any other shape", () => {
+  // Before 0.88.0: a boolean. From 0.88.0: a three-state outcome and no `passed`.
+  assert.equal(verdictPassed({ passed: true }), true);
+  assert.equal(verdictPassed({ passed: false }), false);
+  assert.equal(verdictPassed({ outcome: "passed" }), true);
+  assert.equal(verdictPassed({ outcome: "failed" }), false);
+  assert.equal(verdictPassed({ outcome: "unknown", code: "input_missing" }), false);
+  assert.throws(() => verdictPassed({}), /neither `outcome` nor `passed`/);
 });
 
 test("buildGuide omits a rule whose group is undeclared instead of inventing one", async () => {

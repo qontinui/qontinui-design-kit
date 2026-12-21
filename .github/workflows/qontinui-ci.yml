@@ -76,7 +76,7 @@ jobs:
           node dist/cli.js specimen --file .specimen/specimen.html
           node dist/cli.js check-states .specimen/specimen.html --file .specimen/state-coverage.json
           node dist/cli.js validate-guide .specimen/design/design-kit-specimen.styleguide.uibridge.json .specimen/specimen.html
-      # The peer is a range (>=0.54.0 <1); the Test step above runs the 0.56.0
+      # The peer is a range (>=0.54.0 <1); the Test step above runs the 0.88.0
       # devDependency, this one the floor the range claims. It is LAST so no
       # other step runs on the floor install, and it restores with npm ci.
       - name: Test against the ui-bridge peer floor (0.54.0)

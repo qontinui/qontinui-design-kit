@@ -99,7 +99,7 @@ Craft bands (`src/craft/arithmetic.ts`, `draft`, listed in the report as `out_of
 
 `design-kit index` writes, between `<!-- design-kit-index:start -->` and `<!-- design-kit-index:end -->` in the project's `CLAUDE.md` (appended when there are no markers), one entry per component: its JSDoc summary and `@use` / `@avoid` notes, its props read from the TypeScript source or declarations (the compiler API), its variants and states from the component data, and the tokens it reads. `index --check` exits 1 on drift or missing markers; a hand edit between the markers is overwritten by the next `index`. The index of the slice is at most 8,192 bytes, asserted as a literal; a component that pushes it past the limit gets trimmed JSDoc, never a higher limit. `typescript` is a peer of this verb.
 
-Peers for the verbs that measure: `@qontinui/ui-bridge-wrapper` `>=0.12.0 <1`, `@qontinui/ui-bridge-headless` `>=0.7.0 <1`, `@qontinui/ui-bridge` `>=0.54.0 <1` (all optional; CI tests `0.56.0` and the `0.54.0` floor) and Playwright's Chromium (`npx playwright install chromium`). The tests that need Chromium skip locally with `unknown(instrument-cannot-force)` when it cannot run and fail under `CI`.
+Peers for the verbs that measure: `@qontinui/ui-bridge-wrapper` `>=0.12.0 <1`, `@qontinui/ui-bridge-headless` `>=0.7.0 <1`, `@qontinui/ui-bridge` `>=0.54.0 <1` (all optional; CI tests `0.88.0` and the `0.54.0` floor) and Playwright's Chromium (`npx playwright install chromium`). The tests that need Chromium skip locally with `unknown(instrument-cannot-force)` when it cannot run and fail under `CI`.
 
 ## Probe record (plan Phase 1), measured 2026-11-19
 
@@ -126,6 +126,11 @@ npm run typecheck && npm run lint && npm test
 `npm test` builds `dist/` first. The adapter tests build `@qontinui/design-tokens` at `415be45` from a clone of `$DESIGN_TOKENS_REPO` (a sibling `../qontinui-design-tokens` checkout, else GitHub) into `.dk-cache/`.
 
 ## Changelog
+
+### 0.4.1 (2026-12-22)
+
+- **`validate-guide` reads `@qontinui/ui-bridge` 0.88.0's verdicts.** 0.88.0 replaced the boolean `passed` on a style rule's result with a three-state `outcome`, inside the peer range this kit declares, so every kit through 0.4.0 reported every rule on every element as failed under it. Both shapes are read now. An `unknown` outcome is reported beside the failures with its code (`unknown(input_missing): ...`), so a button that declares no states still fails. A verdict with neither field is refused rather than read as a failure.
+- **The devDependency `@qontinui/ui-bridge` is `0.88.0`** (was `0.56.0`); CI still runs the suite a second time on the `0.54.0` floor.
 
 ### 0.4.0 (2026-12-04)
 
