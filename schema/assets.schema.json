@@ -1,0 +1,700 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/qontinui/qontinui-design-kit/main/schema/assets.schema.json",
+  "title": "design/assets.json",
+  "description": "What each media file of an app is, who made it, and whether it may be used. Read by @qontinui/design-kit.",
+  "if": {
+    "required": [
+      "apps"
+    ]
+  },
+  "then": {
+    "type": "object",
+    "required": [
+      "schema_version",
+      "apps",
+      "reason"
+    ],
+    "properties": {
+      "schema_version": {
+        "const": 1
+      },
+      "apps": {
+        "const": "none"
+      },
+      "reason": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "Why this repo has no app."
+      }
+    },
+    "patternProperties": {
+      "^\\$": {}
+    },
+    "additionalProperties": false
+  },
+  "else": {
+    "type": "object",
+    "required": [
+      "schema_version",
+      "title",
+      "framework",
+      "identity"
+    ],
+    "properties": {
+      "schema_version": {
+        "const": 1
+      },
+      "title": {
+        "type": "string",
+        "pattern": "\\S",
+        "description": "The product's name as a person reads it, or unknown."
+      },
+      "framework": {
+        "enum": [
+          "next",
+          "vite",
+          "expo",
+          "docusaurus",
+          "static",
+          "browser-extension",
+          "tauri-html",
+          "render-package"
+        ],
+        "description": "The kind of app; it decides where the media root is."
+      },
+      "identity": {
+        "description": "The product's logo: a declared path, undecided with what stands in, or none with the reason.",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "logo"
+            ],
+            "properties": {
+              "logo": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\]+(?:/[^/\\\\]+)*$",
+                    "description": "A path relative to the app root, with / between its parts. It never leaves the app root."
+                  },
+                  {
+                    "not": {
+                      "enum": [
+                        "undecided",
+                        "none"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            "patternProperties": {
+              "^\\$": {}
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "logo",
+              "stands_in"
+            ],
+            "properties": {
+              "logo": {
+                "const": "undecided"
+              },
+              "stands_in": {
+                "type": "string",
+                "pattern": "\\S",
+                "description": "What shows instead, for example: The name as text."
+              }
+            },
+            "patternProperties": {
+              "^\\$": {}
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "logo",
+              "reason"
+            ],
+            "properties": {
+              "logo": {
+                "const": "none"
+              },
+              "reason": {
+                "type": "string",
+                "pattern": "\\S",
+                "description": "Why the product has no logo."
+              }
+            },
+            "patternProperties": {
+              "^\\$": {}
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "path",
+            "category",
+            "title",
+            "used_for",
+            "sha256",
+            "bytes",
+            "origin",
+            "licence",
+            "ai_generated"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\]+(?:/[^/\\\\]+)*$",
+              "description": "A path relative to the app root, with / between its parts. It never leaves the app root."
+            },
+            "category": {
+              "enum": [
+                "brand",
+                "icons",
+                "images",
+                "video",
+                "fonts"
+              ],
+              "description": "The folder of the media root the file belongs to."
+            },
+            "role": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "What the file is to the product, for example logo."
+            },
+            "title": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "A short name a person reads."
+            },
+            "family": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "A font's family name as the stylesheet spells it, or unknown. Required on a font, refused on anything else."
+            },
+            "used_for": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "One plain sentence, or unknown."
+            },
+            "alt": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "What a person who cannot see it needs to know, or unknown."
+            },
+            "decorative": {
+              "const": true,
+              "description": "The file says nothing a reader needs."
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Filled by `design-kit assets sync`."
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Filled by `design-kit assets sync`."
+            },
+            "origin": {
+              "enum": [
+                "created",
+                "generated",
+                "licensed",
+                "vendored",
+                "unknown"
+              ],
+              "description": "Where it comes from."
+            },
+            "licence": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "own, commercial (with a licence_note), unknown, or an SPDX id such as OFL-1.1."
+            },
+            "licence_note": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "The terms in plain words. Required with commercial."
+            },
+            "ai_generated": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "Did AI make it? null when it is not known."
+            },
+            "licence_file": {
+              "type": "string",
+              "pattern": "^(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\]+(?:/[^/\\\\]+)*$",
+              "description": "The licence text that travels with the file."
+            },
+            "source": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "Where it came from: a URL, or the original in design/sources/."
+            }
+          },
+          "patternProperties": {
+            "^\\$": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "licence": {
+                    "const": "commercial"
+                  }
+                },
+                "required": [
+                  "licence"
+                ]
+              },
+              "then": {
+                "required": [
+                  "licence_note"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "path": {
+                    "pattern": "\\.(?:[wW][oO][fF][fF]2|[wW][oO][fF][fF]|[tT][tT][fF]|[oO][tT][fF])$"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              },
+              "then": {
+                "required": [
+                  "family"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "alt"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "decorative"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "else": {
+                "oneOf": [
+                  {
+                    "required": [
+                      "alt"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "decorative"
+                    ]
+                  }
+                ],
+                "not": {
+                  "required": [
+                    "family"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "description": "The files in the media root, and the originals in design/sources/."
+      },
+      "framework_placed": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "path",
+            "category",
+            "title",
+            "used_for",
+            "sha256",
+            "bytes",
+            "origin",
+            "licence",
+            "ai_generated",
+            "required_by"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\]+(?:/[^/\\\\]+)*$",
+              "description": "A path relative to the app root, with / between its parts. It never leaves the app root."
+            },
+            "category": {
+              "enum": [
+                "brand",
+                "icons",
+                "images",
+                "video",
+                "fonts"
+              ],
+              "description": "The folder of the media root the file belongs to."
+            },
+            "role": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "What the file is to the product, for example logo."
+            },
+            "title": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "A short name a person reads."
+            },
+            "family": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "A font's family name as the stylesheet spells it, or unknown. Required on a font, refused on anything else."
+            },
+            "used_for": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "One plain sentence, or unknown."
+            },
+            "alt": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "What a person who cannot see it needs to know, or unknown."
+            },
+            "decorative": {
+              "const": true,
+              "description": "The file says nothing a reader needs."
+            },
+            "required_by": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "What requires the file at this path, in one sentence."
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Filled by `design-kit assets sync`."
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Filled by `design-kit assets sync`."
+            },
+            "origin": {
+              "enum": [
+                "created",
+                "generated",
+                "licensed",
+                "vendored",
+                "unknown"
+              ],
+              "description": "Where it comes from."
+            },
+            "licence": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "own, commercial (with a licence_note), unknown, or an SPDX id such as OFL-1.1."
+            },
+            "licence_note": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "The terms in plain words. Required with commercial."
+            },
+            "ai_generated": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "Did AI make it? null when it is not known."
+            },
+            "licence_file": {
+              "type": "string",
+              "pattern": "^(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\]+(?:/[^/\\\\]+)*$",
+              "description": "The licence text that travels with the file."
+            },
+            "source": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "Where it came from: a URL, or the original in design/sources/."
+            }
+          },
+          "patternProperties": {
+            "^\\$": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "licence": {
+                    "const": "commercial"
+                  }
+                },
+                "required": [
+                  "licence"
+                ]
+              },
+              "then": {
+                "required": [
+                  "licence_note"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "path": {
+                    "pattern": "\\.(?:[wW][oO][fF][fF]2|[wW][oO][fF][fF]|[tT][tT][fF]|[oO][tT][fF])$"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              },
+              "then": {
+                "required": [
+                  "family"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "alt"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "decorative"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "else": {
+                "oneOf": [
+                  {
+                    "required": [
+                      "alt"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "decorative"
+                    ]
+                  }
+                ],
+                "not": {
+                  "required": [
+                    "family"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "description": "The files a framework requires at a fixed path."
+      },
+      "managed_elsewhere": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "directory",
+            "manifest",
+            "format"
+          ],
+          "properties": {
+            "directory": {
+              "type": "string",
+              "pattern": "^(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\]+(?:/[^/\\\\]+)*$",
+              "description": "A path relative to the app root, with / between its parts. It never leaves the app root."
+            },
+            "manifest": {
+              "type": "string",
+              "pattern": "^(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\]+(?:/[^/\\\\]+)*$",
+              "description": "A path relative to the app root, with / between its parts. It never leaves the app root."
+            },
+            "format": {
+              "enum": [
+                "qontinui-studio"
+              ],
+              "description": "Who writes the other manifest."
+            }
+          },
+          "patternProperties": {
+            "^\\$": {}
+          },
+          "additionalProperties": false
+        },
+        "description": "The directories another manifest owns."
+      },
+      "libraries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "used_for",
+            "origin",
+            "licence",
+            "ai_generated"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "icons",
+                "font"
+              ],
+              "description": "An icon library or a hosted font."
+            },
+            "name": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "The library's name."
+            },
+            "used_for": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "One plain sentence, or unknown."
+            },
+            "origin": {
+              "enum": [
+                "created",
+                "generated",
+                "licensed",
+                "vendored",
+                "unknown"
+              ],
+              "description": "Where it comes from."
+            },
+            "licence": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "own, commercial (with a licence_note), unknown, or an SPDX id such as OFL-1.1."
+            },
+            "licence_note": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "The terms in plain words. Required with commercial."
+            },
+            "ai_generated": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "Did AI make it? null when it is not known."
+            },
+            "family": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "The font's family name."
+            }
+          },
+          "patternProperties": {
+            "^\\$": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "licence": {
+                    "const": "commercial"
+                  }
+                },
+                "required": [
+                  "licence"
+                ]
+              },
+              "then": {
+                "required": [
+                  "licence_note"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "font"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "then": {
+                "required": [
+                  "family"
+                ]
+              },
+              "else": {
+                "not": {
+                  "required": [
+                    "family"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "description": "What ships without a file."
+      },
+      "excluded": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "glob",
+            "reason"
+          ],
+          "properties": {
+            "glob": {
+              "type": "string",
+              "pattern": "^(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\]+(?:/[^/\\\\]+)*$",
+              "description": "* inside one part, ** across parts, ? one character."
+            },
+            "reason": {
+              "enum": [
+                "test_fixture",
+                "golden_frame",
+                "research_output",
+                "documentation_screenshot"
+              ],
+              "description": "Why these files are not part of the look."
+            }
+          },
+          "patternProperties": {
+            "^\\$": {}
+          },
+          "additionalProperties": false
+        },
+        "description": "The tracked media files that are not part of the app's look."
+      }
+    },
+    "patternProperties": {
+      "^\\$": {}
+    },
+    "additionalProperties": false
+  }
+}

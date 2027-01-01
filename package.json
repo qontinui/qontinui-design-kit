@@ -16,13 +16,16 @@
     "./specimen": {
       "types": "./dist/specimen/render.d.ts",
       "import": "./dist/specimen/render.js"
-    }
+    },
+    "./schema/assets.schema.json": "./schema/assets.schema.json",
+    "./schema/media-types.json": "./schema/media-types.json"
   },
   "bin": {
     "design-kit": "./dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "schema"
   ],
   "engines": {
     "node": ">=20"
@@ -30,6 +33,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepare": "npm run build",
+    "schemas": "npm run build && node scripts/write-schemas.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "pretest": "npm run build",
@@ -49,6 +53,7 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "ajv": "^6.15.0",
     "eslint": "^9.0.0",
     "postcss": "^8.5.26",
     "react": "^19.3.1",

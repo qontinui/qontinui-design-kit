@@ -1,0 +1,91 @@
+/**
+ * What git knows about an app's files. Every failure here is UNKNOWN (the CLI
+ * exits 3): a list that could not be read is not an empty one, and a base that
+ * cannot be resolved has judged nothing.
+ */
+import { execFileSync } from "node:child_process";
+
+function git(root: string, args: readonly string[]): string {
+  return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 * 1024 * 1024 });
+}
+
+const why = (e: unknown): string => {
+  const err = e as { stderr?: string | Buffer; message: string };
+  return (err.stderr?.toString() || err.message).trim().split("\n")[0] as string;
+};
+
+export interface TrackedFile {
+  /** Relative to the app root, with `/`. */
+  path: string;
+  symlink: boolean;
+}
+
+/** The files git tracks at and below `root`, so build output never counts. */
+export function trackedFiles(root: string): TrackedFile[] {
+  let out: string;
+  try {
+    out = git(root, ["ls-files", "--stage", "-z"]);
+  } catch (e) {
+    throw new Error(`unknown(no-file-list): git cannot list the files of ${root}: ${why(e)}. The list of media files comes from git; run this inside the repo.`);
+  }
+  const files = new Map<string, TrackedFile>();
+  for (const row of out.split("\0")) {
+    // `<mode> <object> <stage>\t<path>`; an unmerged file has up to three rows.
+    const tab = row.indexOf("\t");
+    if (tab < 0) continue;
+    const path = row.slice(tab + 1);
+    if (!files.has(path)) files.set(path, { path, symlink: row.startsWith("120000") });
+  }
+  if (files.size === 0) throw new Error(`unknown(no-file-list): git tracks no file in ${root}. Add the files with \`git add\` first; a check that read nothing has judged nothing.`);
+  return [...files.values()];
+}
+
+export interface BaseTree {
+  /** Was this path (relative to the app root) in the base? */
+  hasPath(path: string): boolean;
+  /** Was this content anywhere in the base, under any name? */
+  hasContent(path: string): boolean;
+}
+
+const BATCH = 200;
+
+/**
+ * The tree of `ref`, and the identity of each of `paths` in the working tree.
+ * The whole repo is read, so a file that moved from another app is not new.
+ * Git's own object ids are compared: they need no file contents from the base,
+ * which a shallow or a blobless checkout may not hold.
+ */
+export function readBase(root: string, ref: string, paths: readonly string[]): BaseTree {
+  const cannot = (e: unknown): Error =>
+    new Error(`unknown(base-not-resolved): --base ${ref} cannot be read: ${why(e)}. Nothing was compared. In a shallow checkout fetch it first: \`git fetch --no-tags --depth=1 origin <branch>\`.`);
+  let prefix: string;
+  const basePaths = new Set<string>();
+  const baseContent = new Set<string>();
+  try {
+    const commit = git(root, ["rev-parse", "--verify", `${ref}^{commit}`]).trim();
+    prefix = git(root, ["rev-parse", "--show-prefix"]).replace(/\n$/, "");
+    for (const row of git(root, ["ls-tree", "-r", "-z", "--full-tree", commit]).split("\0")) {
+      const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(row);
+      if (!m) continue;
+      baseContent.add(m[1] as string);
+      basePaths.add(m[2] as string);
+    }
+  } catch (e) {
+    throw cannot(e);
+  }
+  const ids = new Map<string, string>();
+  for (let i = 0; i < paths.length; i += BATCH) {
+    const batch = paths.slice(i, i + BATCH);
+    let out: string;
+    try {
+      out = git(root, ["hash-object", "--", ...batch]);
+    } catch (e) {
+      throw cannot(e);
+    }
+    out.trim().split("\n").forEach((id, k) => ids.set(batch[k] as string, id));
+  }
+  return {
+    hasPath: (p) => basePaths.has(prefix + p),
+    hasContent: (p) => baseContent.has(ids.get(p) ?? ""),
+  };
+}

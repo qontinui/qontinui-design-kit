@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "categories": [
+    "brand",
+    "icons",
+    "images",
+    "video",
+    "fonts"
+  ],
+  "types": [
+    {
+      "type": "picture",
+      "label": "picture",
+      "extensions": {
+        "png": "image/png",
+        "jpg": "image/jpeg",
+        "jpeg": "image/jpeg",
+        "webp": "image/webp",
+        "avif": "image/avif",
+        "gif": "image/gif",
+        "svg": "image/svg+xml"
+      },
+      "recognised_by": "file signature; for SVG the root element",
+      "categories": [
+        "brand",
+        "icons",
+        "images"
+      ],
+      "only_inside": null
+    },
+    {
+      "type": "icon_container",
+      "label": "icon container",
+      "extensions": {
+        "ico": "image/x-icon",
+        "icns": "image/icns"
+      },
+      "recognised_by": "file signature",
+      "categories": [
+        "brand",
+        "icons"
+      ],
+      "only_inside": null
+    },
+    {
+      "type": "video",
+      "label": "video",
+      "extensions": {
+        "mp4": "video/mp4",
+        "webm": "video/webm"
+      },
+      "recognised_by": "file signature",
+      "categories": [
+        "video"
+      ],
+      "only_inside": null
+    },
+    {
+      "type": "animation",
+      "label": "animation (Lottie)",
+      "extensions": {
+        "json": "application/json"
+      },
+      "recognised_by": "a JSON object with `v` and `layers`",
+      "categories": [
+        "video"
+      ],
+      "only_inside": "video"
+    },
+    {
+      "type": "font",
+      "label": "font",
+      "extensions": {
+        "woff2": "font/woff2",
+        "woff": "font/woff",
+        "ttf": "font/ttf",
+        "otf": "font/otf"
+      },
+      "recognised_by": "file signature",
+      "categories": [
+        "fonts"
+      ],
+      "only_inside": null
+    }
+  ]
+}
