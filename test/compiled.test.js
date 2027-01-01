@@ -89,6 +89,17 @@ test("compile writes the look and the media beside the source, and compile --che
   });
 });
 
+test("a file another manifest owns is listed once, as media, whatever an exclusion says", async () => {
+  const x = app();
+  const assets = { ...x.assets, excluded: [{ glob: "**/*.webp", reason: "test_fixture" }] };
+  await withApp({ ...x, files: { ...x.files, "test/fixtures/c.webp": null, "test/fixtures/a.png": "x", "test/fixtures/b.png": "x" }, assets }, async (a) => {
+    assert.equal((await a.run("compile")).code, 0);
+    const c = a.readJson(COMPILED);
+    assert.ok(c.media.some((m) => m.path === HERO));
+    assert.deepEqual(c.excluded, [{ reason: "test_fixture", files: 1 }]);
+  });
+});
+
 test("every media entry has the same keys, whichever list it came from, and a fact nobody recorded is null", async () => {
   const keys = ["path", "placement", "category", "type", "content_type", "sha256", "bytes", "title", "used_for", "alt", "decorative", "origin", "licence", "licence_note", "licence_file", "ai_generated", "role", "source", "family", "required_by", "managed_by"];
   await withApp(app(), async (a) => {
@@ -128,6 +139,8 @@ test("the README shows the shape that is written: its manifest is read, and its 
       assert.ok(got.length > 0, name);
       for (const x of got) assert.deepEqual(Object.keys(x), Object.keys(want), name);
     }
+    // The one entry of the example that no app fills in: every word of it is compile's own.
+    assert.deepEqual(example.leaves[0], c.leaves.find((l) => l.path === example.leaves[0].path));
   });
 });
 

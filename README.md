@@ -239,7 +239,7 @@ One entry of each list:
     ]
   },
   "leaves": [
-    { "path": "color.role.link", "group": "color", "type": "color", "state": "undecided", "source": "undeclared", "value": null, "css": null, "stands_in": "LinkText", "reason": null }
+    { "path": "color.role.link", "group": "color", "type": "color", "state": "undecided", "source": "undeclared", "value": null, "css": null, "stands_in": "LinkText", "reason": "identity role not stated or imported; renders as a platform keyword" }
   ],
   "media": [
     {

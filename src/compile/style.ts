@@ -50,13 +50,14 @@ function mediaOf(f: AssetFile & Partial<FrameworkPlacedFile>, placement: Placeme
   };
 }
 
-/** How many tracked media files each reason leaves out. A file two globs match counts once, for the first. */
+/** How many tracked media files each reason leaves out. A file two globs match counts once, for the first. One that another manifest owns is never left out. */
 function excludedCounts(doc: AssetsManifest, at: ManifestLocation): CompiledExclusion[] {
   // Without an exclusion there is nothing to count, so an app that has none compiles outside a git checkout too.
   if (doc.excluded.length === 0) return [];
   const { media } = scanApp(at.rootDir, { mediaRoot: mediaRootOf(doc.framework, at), sources: sourcesRoot(at) });
   const globs = doc.excluded.map((e) => ({ reason: e.reason, re: globToRegExp(e.glob) }));
-  const hits = media.map((f) => globs.find((g) => g.re.test(f.path))?.reason);
+  const own = media.filter((f) => !doc.managed_elsewhere.some((m) => f.path.startsWith(m.directory + "/")));
+  const hits = own.map((f) => globs.find((g) => g.re.test(f.path))?.reason);
   return EXCLUDE_REASONS.filter((r) => globs.some((g) => g.reason === r)).map((reason) => ({ reason, files: hits.filter((h) => h === reason).length }));
 }
 
