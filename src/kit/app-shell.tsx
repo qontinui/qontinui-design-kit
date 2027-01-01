@@ -64,7 +64,7 @@ function toggleOf(wrapper: HTMLElement | null): HTMLButtonElement | null {
 }
 
 /**
- * The app shell: navigation grouped by permission, the acting account and role, and an optional cart, one step from any scroll position.
+ * The app shell: navigation grouped by permission, the acting account and role, and an optional cart, one step from any scroll position (on a narrow screen under the `short` height the bar scrolls away).
  * @use The default shell of a product; derive its entries from every role's tasks. A declared design replaces it.
  * @avoid A product whose declared design has its own shell.
  */
