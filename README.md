@@ -23,7 +23,7 @@ npx design-kit assets sync                  # fill the sha256 and bytes of every
 npx design-kit assets check [--base origin/main]   # does design/assets.json agree with the files git tracks?
 ```
 
-Exit codes: 0 ok, 1 drift (`--check`) or findings, 2 the source was refused or the command was misused, 3 UNKNOWN (the instrument could not measure, or the list of files or the `--base` ref could not be read). A `validate-guide --json` report that cannot be written exits 2 after the verdict is printed.
+Exit codes: 0 ok, 1 drift (`--check`) or findings, 2 the source was refused or the command was misused, 3 UNKNOWN (the instrument could not measure, or the list of files, a tracked file or the `--base` ref could not be read). A `validate-guide --json` report that cannot be written exits 2 after the verdict is printed.
 
 ## The source: `design/language.dtcg.json`
 
@@ -150,7 +150,7 @@ The hash is of the file's bytes, and git may change the line endings of a text f
 **/video/**/*.json -text
 ```
 
-**`assets check`** prints one line per finding, `<file>: <rule>: <what is wrong and what to do>`. Lines that begin with `note:` never fail it: a shipped file whose name no tracked file mentions, how many files still have facts that are not known, each nested app and each submodule whose files were not checked, and each link that leads to nothing.
+**`assets check`** prints one line per finding, `<file>: <rule>: <what is wrong and what to do>`. Lines that begin with `note:` never fail it: a shipped file whose name no tracked file mentions, how many files still have facts that are not known, each nested app and each submodule whose files were not checked, each link that leads to nothing, and each link to a directory that could not be read in full.
 
 | rule | what is wrong |
 |---|---|
@@ -170,6 +170,8 @@ The hash is of the file's bytes, and git may change the line endings of a text f
 | `new-file-not-known` | with `--base`: a new file without a known `origin`, `licence` or `ai_generated` |
 
 A manifest that cannot be read at all (a path outside the app root, an unknown category, a missing reason, a duplicate path, a missing `identity.logo`) exits 2, in `compile` and `sync` too, with one line per problem.
+
+A tracked file that is not on disk exits 3, unless git lists it as deleted. A sparse checkout leaves files out, and an undeclared picture among them would otherwise pass. The same holds for `init`, and for `compile` when the manifest has `excluded`.
 
 **In CI**, `--base <ref>` refuses a file that is new since `<ref>` while its rights are not known, so only files older than the manifest may say `unknown`. New means that neither its path nor its content was anywhere in the base's tree, so a moved file is not new and the first adoption does not fail itself.
 
