@@ -94,6 +94,8 @@ const FAILING = [
   ["a file another manifest names and nobody has", managedApp({ [STUDIO]: studio({ "home.hero": slot("hero.webp"), "home.foot": slot("foot.webp") }) }), ["public/image-slots/foot.webp managed-disagrees"], "does not exist"],
   ["a file in another manifest's directory that it does not name", managedApp({ "public/image-slots/stray.png": null }), ["public/image-slots/stray.png managed-disagrees"], "does not name this file"],
   ["another manifest that names a path outside its directory", managedApp({ [STUDIO]: studio({ "home.hero": slot("hero.webp"), x: { ...slot("../../.env.png"), sha256: { webp: "0".repeat(64) } } }) }), [`${STUDIO} managed-disagrees`], "not the plain name of a media file"],
+  ["a file another manifest names and git does not track", { ...managedApp(), after: (app) => git(app.repo, "rm", "-q", "--cached", "public/image-slots/hero.webp") }, ["public/image-slots/hero.webp managed-disagrees"], "git does not track it"],
+  ["a link in another manifest's directory", { ...managedApp(), after: (app) => (fs.renameSync(path.join(app.dir, "public/image-slots/hero.webp"), path.join(app.dir, "hero")), fs.symlinkSync("../../hero", path.join(app.dir, "public/image-slots/hero.webp")), app.add()) }, ["public/image-slots/hero.webp managed-disagrees"], "it is a link, not a file"],
   ["another manifest of an unknown writer", managedApp({ [STUDIO]: { slots: {} } }), [`${STUDIO} managed-disagrees`, "public/image-slots/hero.webp managed-disagrees"], "is not a qontinui-studio manifest"],
   ["another manifest that is gone", { ...managedApp(), after: (app) => git(app.repo, "rm", "-q", STUDIO) }, [`${STUDIO} managed-disagrees`, "public/image-slots/hero.webp managed-disagrees"], "cannot be read"],
 ];
@@ -373,6 +375,7 @@ test("a word or an option the command does not take is refused, and nothing is w
       [["assets", "sync", "--check"], "assets takes no --check"],
       [["assets", "init", "--framework", "react"], "--framework react is not known"],
       [["assets", "check", "--base", "--output=x"], ""],
+      [["assets", "check", "--base", ""], "--base needs a value"],
     ]) {
       const r = await app.run(...argv);
       assert.equal(r.code, 2, argv.join(" "));

@@ -92,6 +92,11 @@ export function checkAssets(opts: CheckOptions): CheckResult {
     const read = readManaged(rootDir, m);
     findings.push(...read.findings);
     for (const f of [...read.media.map((x) => x.path), ...read.findings.map((x) => x.file)]) named.add(f);
+    for (const { path: p } of read.media) {
+      const known = tracked.get(p);
+      if (known === undefined) add(p, "managed-disagrees", `${m.manifest} names this file, and git does not track it, so no one else has it. Run \`git add ${p}\`.`);
+      else if (known.symlink) add(p, "managed-disagrees", `${m.manifest} names it, and it is a link, not a file. Replace it with a copy of the file it points to.`);
+    }
   }
 
   for (const { path: p } of media) {
@@ -148,7 +153,7 @@ export function checkAssets(opts: CheckOptions): CheckResult {
     }
   }
 
-  if (opts.base) {
+  if (opts.base !== undefined && opts.base !== null) {
     const present = declared.filter((f) => tracked.has(f.path));
     const base = readBase(rootDir, opts.base, present.map((f) => f.path));
     for (const f of present) {
