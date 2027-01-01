@@ -12,7 +12,7 @@ export default [
   {
     // The tests are plain ESM run by `node --test`; they read dist/ and use the
     // Node globals, which this flat config does not otherwise declare.
-    files: ["test/**/*.js"],
+    files: ["test/**/*.js", "scripts/**/*.js"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",
