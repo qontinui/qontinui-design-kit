@@ -181,15 +181,48 @@ test("a tracked file a sparse checkout left out was not read: UNKNOWN, with its 
     leaveOut(app, "docs/b.png");
     const r = await app.run("assets", "check");
     assert.equal(r.code, 3, r.text);
-    assert.match(r.text, /unknown\(file-not-read\): git tracks docs\/b\.png\. It is not on disk here/);
+    assert.match(r.text, /unknown\(file-not-read\): git tracks docs\/b\.png\. It cannot be read here/);
     assert.equal((await app.run("compile")).code, 3, "compile counts the excluded files from the same list");
     leaveOut(app, "docs/c.txt");
-    assert.match((await app.run("assets", "check")).text, /git tracks docs\/b\.png and 1 more\. They are/);
+    assert.match((await app.run("assets", "check")).text, /git tracks docs\/b\.png and 1 more\. They cannot be read/);
   });
   await withApp({ files: { "docs/b.png": null }, assets: null }, async (app) => {
     leaveOut(app, "docs/b.png");
     assert.equal((await app.run("assets", "init", "--framework", "vite")).code, 3);
     assert.ok(!fs.existsSync(path.join(app.dir, "design/assets.json")), "init writes no manifest that misses a file");
+  });
+});
+
+const NO_MODES = (process.platform === "win32" || process.getuid?.() === 0) && "this user can read every folder";
+test("a tracked file in a folder that cannot be opened was not deleted: UNKNOWN, with its name", { skip: NO_MODES }, async () => {
+  const closed = async (opts, dir, fn) =>
+    withApp(opts, async (app) => {
+      fs.chmodSync(path.join(app.repo, dir), 0o000);
+      try {
+        await fn(app);
+      } finally {
+        fs.chmodSync(path.join(app.repo, dir), 0o755);
+      }
+    });
+  const assets = { ...good().assets, excluded: [{ glob: "test/**", reason: "test_fixture" }] };
+  await closed({ files: { [A]: null, "docs/pics/evil.png": null }, assets }, "docs/pics", async (app) => {
+    for (const command of [["assets", "check"], ["compile"]]) {
+      const r = await app.run(...command);
+      assert.equal(r.code, 3, r.text);
+      assert.match(r.text, /unknown\(file-not-read\): git tracks docs\/pics\/evil\.png\. /);
+    }
+  });
+  await closed({ files: { "docs/pics/evil.png": null }, assets: null }, "docs/pics", async (app) => assert.equal((await app.run("assets", "init", "--framework", "vite")).code, 3));
+  // Behind a link it is the note, as for every other file there that cannot be read.
+  await withApp({ root: "web", outside: { "shared/pics/deep/evil.png": null } }, async (app) => {
+    link(app, "src/pics", "../../shared/pics");
+    app.add();
+    fs.chmodSync(path.join(app.repo, "shared/pics/deep"), 0o000);
+    try {
+      assert.match((await app.run("assets", "check")).text, /note: src\/pics is a link to a directory, and a part of it cannot be read/);
+    } finally {
+      fs.chmodSync(path.join(app.repo, "shared/pics/deep"), 0o755);
+    }
   });
 });
 
@@ -369,19 +402,21 @@ test("a link to a directory that cannot be read in full is named in a note, and 
   }
 });
 
-test("where git writes links as text files, a tracked link in the media root is refused as on any other computer", async () => {
-  await withApp({ root: "web", assets: noMedia, outside: { "shared/docs/a.txt": "x" } }, async (app) => {
-    link(app, PICS, "../../../shared/docs");
-    link(app, "src/docs", "../../shared/docs");
+test("where git writes links as text files, a tracked link in the media root is judged as on any other computer", async () => {
+  const links = { [PICS]: "../../../shared/docs", "public/media/fonts/OFL.txt": "../../../licenses/OFL.txt", "public/media/video/gone": "../../../gone", "src/docs": "../../shared/docs" };
+  await withApp({ root: "web", assets: noMedia, files: { "licenses/OFL.txt": "x" }, outside: { "shared/docs/a.txt": "x" } }, async (app) => {
+    for (const [rel, target] of Object.entries(links)) link(app, rel, target);
     app.add();
+    const real = await app.run("assets", "check");
     git(app.repo, "config", "core.symlinks", "false");
-    for (const rel of [PICS, "src/docs"]) fs.rmSync(path.join(app.dir, rel));
+    for (const rel of Object.keys(links)) fs.rmSync(path.join(app.dir, rel));
     git(app.repo, "checkout", "--", ".");
     assert.ok(fs.lstatSync(path.join(app.dir, PICS)).isFile());
     const r = await app.run("assets", "check");
     assert.equal(r.code, 1, r.text);
-    assert.deepEqual(rules(r), [`${PICS} linked-directory`]);
-    assert.match(r.text, /note: src\/docs is a link that leads to nothing here/);
+    assert.deepEqual(rules(r), [`${PICS} linked-directory`, "public/media/video/gone linked-directory"]);
+    assert.deepEqual(findingsOf(r), findingsOf(real), "the same findings, word for word");
+    assert.match(r.text, /note: src\/docs is a link to a directory, and a part of it cannot be read/);
   });
 });
 

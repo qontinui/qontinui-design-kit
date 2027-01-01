@@ -399,7 +399,7 @@ async function compileCommand(args: Args, out: Out): Promise<number> {
 
 function gitShow(root: string, ref: string, rel: string): string | null {
   try {
-    return execFileSync("git", ["-C", root, "show", `${ref}:./${rel.split(path.sep).join("/")}`], { env: gitEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", ["-C", root, "show", `${ref}:./${rel.split(path.sep).join("/")}`], { env: gitEnv(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null;
   }

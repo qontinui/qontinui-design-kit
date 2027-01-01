@@ -5,11 +5,12 @@
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import { gitEnv } from "../git-env.js";
 import { oneLine } from "./findings.js";
 
 function git(root: string, args: readonly string[]): string {
-  return execFileSync("git", ["-C", root, ...args], { env: gitEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 * 1024 * 1024 });
+  return execFileSync("git", ["-C", root, ...args], { env: gitEnv(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 * 1024 * 1024 });
 }
 
 const why = (e: unknown): string => {
@@ -42,8 +43,8 @@ export function listTracked(dir: string): TrackedFile[] {
     // `<mode> <object> <stage>\t<path>`; an unmerged file has up to three rows.
     const tab = row.indexOf("\t");
     if (tab < 0) continue;
-    const path = row.slice(tab + 1);
-    if (!files.has(path)) files.set(path, { path, kind: KINDS[row.slice(0, 6)] ?? "file" });
+    const p = row.slice(tab + 1);
+    if (!files.has(p)) files.set(p, { path: p, kind: KINDS[row.slice(0, 6)] ?? "file" });
   }
   return [...files.values()];
 }
@@ -51,10 +52,20 @@ export function listTracked(dir: string): TrackedFile[] {
 /**
  * The tracked files at and below `dir` that were deleted from disk. A file that
  * is missing for another reason is not among them: a sparse checkout left it
- * out, or its name is not UTF-8 and the path read from git is not its own.
+ * out, its name is not UTF-8 and the path read from git is not its own, or its
+ * folder cannot be opened, which git lists as deleted too.
  */
 export function listDeleted(dir: string): Set<string> {
-  return new Set(git(dir, ["ls-files", "--deleted", "-z"]).split("\0"));
+  return new Set(git(dir, ["ls-files", "--deleted", "-z"]).split("\0").filter((p) => isGone(path.join(dir, p))));
+}
+
+function isGone(abs: string): boolean {
+  try {
+    fs.lstatSync(abs);
+    return false;
+  } catch (e) {
+    return ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "");
+  }
 }
 
 /** The files git tracks at and below `root`, so build output never counts. */
@@ -69,7 +80,7 @@ export function trackedFiles(root: string): TrackedFile[] {
   return files;
 }
 
-/** Each of `missing` is tracked and not on disk. That is fine for a deleted file; any other was never read, so it is UNKNOWN. */
+/** Each of `missing` is tracked and was not found on disk. That is fine for a deleted file; any other was never read, so it is UNKNOWN. */
 export function requireDeleted(root: string, missing: readonly string[]): void {
   let deleted: Set<string>;
   try {
@@ -79,9 +90,9 @@ export function requireDeleted(root: string, missing: readonly string[]): void {
   }
   const unread = missing.filter((p) => !deleted.has(p));
   if (unread.length === 0) return;
-  const files = unread.length === 1 ? `${unread[0]}. It is` : `${unread[0]} and ${unread.length - 1} more. They are`;
+  const files = unread.length === 1 ? `${unread[0]}. It` : `${unread[0]} and ${unread.length - 1} more. They`;
   throw new Error(
-    oneLine(`unknown(file-not-read): git tracks ${files} not on disk here, and git does not say that someone deleted ${unread.length === 1 ? "it" : "them"}. A sparse checkout leaves files out: run \`git sparse-checkout disable\`. A file whose name is not UTF-8 cannot be read: rename it.`),
+    oneLine(`unknown(file-not-read): git tracks ${files} cannot be read here, and nothing shows that someone deleted ${unread.length === 1 ? "it" : "them"}. A sparse checkout leaves files out: run \`git sparse-checkout disable\`. A folder may be closed to this user: change its permissions. A file whose name is not UTF-8 cannot be read: rename it.`),
   );
 }
 

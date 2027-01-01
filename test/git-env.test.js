@@ -60,6 +60,24 @@ test("in a hook of a linked worktree, check lists the files of the app, by the i
   });
 });
 
+test("in a hook of a superproject, an app in a submodule is listed by its own index", async () => {
+  await withApp({ files: { "n.png": null } }, async (site) => {
+    await withApp({ files: { "README.md": "x" } }, async (app) => {
+      git(app.repo, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", site.repo, "site");
+      const gitDir = path.join(app.repo, ".git");
+      const { main } = await import("../dist/cli.js");
+      const check = async () => {
+        const lines = [];
+        const code = await main(["assets", "check", "--root", path.join(app.repo, "site")], (s) => lines.push(...s.split("\n")));
+        return { code, lines };
+      };
+      const r = await withEnv({ GIT_DIR: gitDir, GIT_INDEX_FILE: path.join(gitDir, "index"), GIT_PREFIX: "" }, check);
+      assert.equal(r.code, 1, r.lines.join("\n"));
+      assert.deepEqual(found(r), [{ file: "n.png", rule: "undeclared-file" }]);
+    });
+  });
+});
+
 test("a GIT_WORK_TREE of another checkout does not move the app", async () => {
   await withLinked(async ({ tree, linked, run }) => {
     fs.writeFileSync(path.join(linked, "n.png"), bytesFor("n.png"));
@@ -80,10 +98,11 @@ test("in the same hook, diff --base reads the app's own budgets", async () => {
   });
 });
 
-test("a git child keeps every variable but the ones that name another repo", () =>
+// `GIT_DIR: "a"` is no repo, so nothing shows that the index is the app's.
+test("a git child gets no variable that may name another repo, and every other one", () =>
   withEnv({ GIT_DIR: "a", GIT_WORK_TREE: "b", GIT_PREFIX: "c", GIT_INDEX_FILE: "d", GIT_TERMINAL_PROMPT: "0" }, () => {
     const names = (env) => ["GIT_DIR", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_INDEX_FILE", "GIT_TERMINAL_PROMPT", "PATH"].filter((k) => k in env);
-    assert.deepEqual(names(gitEnv()), ["GIT_INDEX_FILE", "GIT_TERMINAL_PROMPT", "PATH"]);
+    assert.deepEqual(names(gitEnv(process.cwd())), ["GIT_TERMINAL_PROMPT", "PATH"]);
     assert.deepEqual(names(otherRepoEnv()), ["GIT_TERMINAL_PROMPT", "PATH"]);
   }));
 
