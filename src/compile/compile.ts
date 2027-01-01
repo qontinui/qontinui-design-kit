@@ -16,14 +16,14 @@ import {
   type DesignSource,
   type GroupName,
   type Leaf,
-  type MainColourSpec,
   type SourceKind,
   type ValueType,
   isIdentityPath,
 } from "../source/schema.js";
 import { aliasTarget, cssValue } from "../source/value.js";
 import { outOfBand, type OutOfBand } from "./bands.js";
-import { checkLook } from "./look.js";
+import type { MainColour } from "../assets/compiled-types.js";
+import { checkLook, mainColoursOf } from "./look.js";
 import type { Entry, IdentityState } from "./model.js";
 import { ALL } from "../kit/registry.js";
 import { COLOR_ROLES, FONT_FAMILY_ROLES, STATE_MIX } from "./roles.js";
@@ -78,8 +78,8 @@ export interface CompileReport {
   conditions: ConditionsReport;
   /** Every value that ships and nobody decided. Absent when there is none. */
   in_use?: InUseEntry[];
-  /** The source's `main_colours`, in order, each with its value. Absent when the source has no list. */
-  main_colours?: (MainColourSpec & { value: string | null })[];
+  /** The source's `main_colours`, in order, each with its value and its state (a role that takes its value from an undecided colour is undecided too). Absent when the source has no list. */
+  main_colours?: MainColour[];
   /** The parts the source says the product does not have, with the reason. Absent when it names none. */
   without?: DesignSource["without"];
 }
@@ -323,8 +323,6 @@ export async function compileSource(opts: CompileOptions): Promise<CompileResult
   const lookProblems = checkLook(source, leaves, valueEntries);
   if (lookProblems.length > 0) throw new SourceError(lookProblems);
   const inUse = inUseLeaves(leaves).sort(byPath);
-  const cssOf = new Map(valueEntries.map((e) => [e.path, e.resolvedCss]));
-  const mainColours = source.mainColours?.map((c) => ({ ...c, value: cssOf.get(c.path) ?? null })) ?? null;
   const identity: IdentityState = fallbacks.length > 0 ? "undeclared" : inUse.some((l) => isIdentityPath(l.path)) ? "in_use" : "declared";
 
   const groups = classifyGroups(leaves);
@@ -339,6 +337,8 @@ export async function compileSource(opts: CompileOptions): Promise<CompileResult
       .map((f) => ({ path: f.path, reason: "identity role not stated or imported; renders as a platform keyword" })),
     ...conditionUndeclared(conditions).filter((u) => !statedPaths.has(u.path)),
   ].sort(byPath);
+
+  const mainColours = source.mainColours === null ? null : mainColoursOf({ source, leaves, entries, undeclared });
 
   const report: CompileReport = {
     schema: 1,

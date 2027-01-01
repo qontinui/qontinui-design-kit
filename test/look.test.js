@@ -71,7 +71,7 @@ const named = [
 test("main_colours keeps its order through the report, the guide and the look", async () => {
   const r = await compile(withExt({ main_colours: named }, { color: brand }));
   assert.deepEqual(r.report.main_colours.map((c) => [c.name, c.value]), [["Ocean", "#336699"], ["Ink", "#111111"]]);
-  assert.deepEqual(JSON.parse(r.outputs["shop.styleguide.uibridge.json"]).look.main_colours[0], { ...named[0], value: "rgb(51, 102, 153)" });
+  assert.deepEqual(JSON.parse(r.outputs["shop.styleguide.uibridge.json"]).look.main_colours[0], { ...named[0], state: "decided", value: "rgb(51, 102, 153)" });
   assert.deepEqual(r.style.look.main_colours, [
     { ...named[0], state: "decided", value: "#336699" },
     { ...named[1], state: "in_use", value: "#111111" },
@@ -139,6 +139,25 @@ test("a declared alias of a value nobody decided is not decided either", async (
   const r = await compile({ color: { brand: { ink: leaf("color", "#111111", SHIPS) }, role: { ...roles("declared"), text: leaf(undefined, "{color.brand.ink}", "declared") } } });
   assert.equal(r.leaf("color.role.text").state, "in_use");
   assert.equal(r.leaf("color.role.link").state, "decided");
+});
+
+test("the report and the style guide say of a main colour what compiled.json says: a role that takes an undecided colour is undecided", async () => {
+  const color = { brand: { p: leaf("color", "#111111", SHIPS) }, role: { accent: leaf("color", "{color.brand.p}", "declared") } };
+  const r = await compile(
+    withExt({ main_colours: [{ path: "color.role.accent", name: "Ink", used_for: "Buttons." }, { path: "color.role.link", name: "Link", used_for: "Links." }] }, { color }),
+  );
+  const want = [["color.role.accent", "in_use"], ["color.role.link", "undecided"]];
+  const states = (xs) => xs.map((c) => [c.path, c.state]);
+  assert.deepEqual(states(r.style.look.main_colours), want);
+  assert.deepEqual(states(JSON.parse(r.outputs["shop.styleguide.uibridge.json"]).look.main_colours), want);
+  assert.deepEqual(states(r.report.main_colours), want);
+});
+
+test("an authored value without a ref is a draft nobody was told of: in use, not decided", async () => {
+  const r = await compile({ space: { a: leaf("dimension", "4px", "authored"), b: leaf("dimension", "8px", "authored(89e57068)"), c: leaf("dimension", "{space.a}", "declared") } });
+  assert.deepEqual(r.report.unverified_provenance.map((l) => l.path), ["space.a"]);
+  assert.deepEqual(["space.a", "space.b", "space.c"].map((p) => r.leaf(p).state), ["in_use", "decided", "in_use"]);
+  assert.equal(r.leaf("space.a").source, "authored");
 });
 
 test("without says the product has no such part, with the reason, and refuses a contradiction", async () => {
