@@ -348,6 +348,7 @@ Plan `2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-ov
 - **`design/compiled.json`**, the look and the media of an app in one file, written by `compile` beside the source and compared by `compile --check`.
 - **The source `in_use(<repo>@<sha>)`**: a value that ships and that nobody decided. `identity.state` in the report and in `tokens.ts` can now be `in_use` too, and the specimen shows a banner for it.
 - **`main_colours` and `without`** in the source's `$extensions.qontinui`.
+- **In a git hook, `diff --base` and an import with a `ref` no longer follow the hook's `GIT_DIR`.** In a hook of a linked worktree, `diff --base` did not find the files of an app in a subfolder, and the first `compile` of such an import could check out the caller's own repo.
 - New exports: `checkAssets`, `initAssets`, `syncAssets`, `parseAssets`, `compileStyle`, `writeCompiled`, `compiledDrift`, `bytesMatch`, the constants `MEDIA_TYPE_TABLE`, `MEDIA_ROOTS`, `LOOK_PARTS`, `LOOK_STATES` and the closed lists of the manifest, and the types `AssetsDocument`, `CompiledStyle` and their parts.
 
 ### 0.4.1 (2026-12-22)

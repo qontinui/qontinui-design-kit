@@ -20,6 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { npmLauncher } from "./npm.js";
+import { otherRepoEnv } from "../git-env.js";
 import type { ImportGroup, ImportSpec, Leaf, ValueType } from "../source/schema.js";
 import { IMPORT_GROUPS, SourceError } from "../source/schema.js";
 
@@ -58,8 +59,8 @@ function run(cmd: string, args: string[], cwd: string): string {
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
       timeout: 15 * 60 * 1000,
-      // Never wait on a credential prompt.
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      // The clone is a repo of its own, whoever calls. Never wait on a credential prompt.
+      env: { ...otherRepoEnv(), GIT_TERMINAL_PROMPT: "0" },
     });
   } catch (e) {
     const err = e as { stderr?: string; message: string };
