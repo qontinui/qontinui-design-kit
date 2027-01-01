@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { loadTokenPackage } from "../dist/adapters/design-tokens.js";
 import { gitEnv, otherRepoEnv } from "../dist/git-env.js";
 import { bytesFor, findingsOf, git, withApp } from "./app.js";
 
@@ -85,3 +86,39 @@ test("a git child keeps every variable but the ones that name another repo", () 
     assert.deepEqual(names(gitEnv()), ["GIT_INDEX_FILE", "GIT_TERMINAL_PROMPT", "PATH"]);
     assert.deepEqual(names(otherRepoEnv()), ["GIT_TERMINAL_PROMPT", "PATH"]);
   }));
+
+test("a token package built in a hook leaves the caller's checkout and index alone", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dk-tokens-")));
+  const repo = (name, files) => {
+    const at = path.join(dir, name);
+    for (const [rel, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(at, rel)), { recursive: true });
+      fs.writeFileSync(path.join(at, rel), content);
+    }
+    git(at, "init", "-q", "-b", "main");
+    git(at, "add", "-A");
+    git(at, "commit", "-q", "-m", "base");
+    // The same tag in both: in the caller's repo it is a ref git would check out.
+    git(at, "tag", "v1");
+    return at;
+  };
+  const pkg = { name: "@qontinui/design-tokens", version: "9.9.9" };
+  const tokens = repo("tokens", {
+    "package.json": JSON.stringify({ ...pkg, type: "module", scripts: { build: "node build.mjs" } }),
+    "package-lock.json": JSON.stringify({ ...pkg, lockfileVersion: 3, requires: true, packages: { "": pkg } }),
+    "build.mjs": 'import fs from "node:fs"; fs.mkdirSync("dist"); fs.writeFileSync("dist/index.js", "export const a = 1;");',
+  });
+  const caller = repo("caller", { "mine.txt": "mine" });
+  const index = path.join(caller, ".git/index");
+  const before = fs.readFileSync(index);
+  try {
+    const built = await withEnv({ GIT_DIR: path.join(caller, ".git"), GIT_INDEX_FILE: index, GIT_PREFIX: "" }, () =>
+      loadTokenPackage({ package: pkg.name, ref: "v1", groups: null }, { rootDir: caller, tokensRepo: tokens, cacheDir: path.join(dir, "cache") }),
+    );
+    assert.equal(built.sha, git(tokens, "rev-parse", "HEAD").trim());
+    assert.equal(git(caller, "symbolic-ref", "HEAD").trim(), "refs/heads/main");
+    assert.ok(before.equals(fs.readFileSync(index)), "the caller's index is byte for byte the same");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
