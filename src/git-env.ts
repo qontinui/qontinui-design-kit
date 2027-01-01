@@ -25,7 +25,10 @@ function isIndexOf(dir: string, index: string, env: NodeJS.ProcessEnv): boolean 
 /**
  * For a question about the tree at `dir`. In a hook GIT_INDEX_FILE is the index
  * of the commit being made. It stays only when it is an index of this checkout:
- * a submodule has its own. A relative path is git's default, `.git/index`.
+ * a submodule has its own. A relative path is dropped, because it is nearly
+ * always git's default, `.git/index`. An index that someone names by hand, in
+ * another place or by a relative path, is therefore not read here; CI reads the
+ * commit itself.
  */
 export function gitEnv(dir: string): NodeJS.ProcessEnv {
   const env = otherRepoEnv();
