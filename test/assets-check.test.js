@@ -160,6 +160,49 @@ test("a tracked file deleted from disk is on its way out: it needs no entry", as
   });
 });
 
+test("so is a file whose folder became a file", async () => {
+  await withApp({ files: { [A]: null, "src/old/a.png": null }, assets: good().assets }, async (app) => {
+    fs.rmSync(path.join(app.dir, "src/old"), { recursive: true });
+    app.write("src/old", "x");
+    const r = await app.run("assets", "check");
+    assert.equal(r.code, 0, r.text);
+  });
+});
+
+/** Leave `files` out of the working tree, as a sparse checkout does. */
+function leaveOut(app, ...files) {
+  git(app.repo, "update-index", "--skip-worktree", ...files);
+  for (const f of files) fs.rmSync(path.join(app.repo, f));
+}
+
+test("a tracked file a sparse checkout left out was not read: UNKNOWN, with its name", async () => {
+  const assets = { ...good().assets, excluded: [{ glob: "test/**", reason: "test_fixture" }] };
+  await withApp({ files: { [A]: null, "docs/b.png": null, "docs/c.txt": "x" }, assets }, async (app) => {
+    leaveOut(app, "docs/b.png");
+    const r = await app.run("assets", "check");
+    assert.equal(r.code, 3, r.text);
+    assert.match(r.text, /unknown\(file-not-read\): git tracks docs\/b\.png\. It is not on disk here/);
+    assert.equal((await app.run("compile")).code, 3, "compile counts the excluded files from the same list");
+    leaveOut(app, "docs/c.txt");
+    assert.match((await app.run("assets", "check")).text, /git tracks docs\/b\.png and 1 more files\. They are/);
+  });
+  await withApp({ files: { "docs/b.png": null }, assets: null }, async (app) => {
+    leaveOut(app, "docs/b.png");
+    assert.equal((await app.run("assets", "init", "--framework", "vite")).code, 3);
+    assert.ok(!fs.existsSync(path.join(app.dir, "design/assets.json")), "init writes no manifest that misses a file");
+  });
+});
+
+test("a tracked file whose name is not UTF-8 was not read: UNKNOWN", { skip: process.platform !== "linux" && "only Linux keeps such a name" }, async () => {
+  await withApp(good(), async (app) => {
+    fs.writeFileSync(Buffer.concat([Buffer.from(`${app.dir}/caf`), Buffer.from([0xe9]), Buffer.from(".png")]), bytesFor("x.png"));
+    app.add();
+    const r = await app.run("assets", "check");
+    assert.equal(r.code, 3, r.text);
+    assert.match(r.text, /git tracks caf\ufffd\.png/);
+  });
+});
+
 test("build output is never counted: the list comes from git", async () => {
   await withApp({ ...good(), files: { [A]: null, ".gitignore": "dist/\n" } }, async (app) => {
     app.write("dist/a.png");
@@ -179,6 +222,15 @@ test("a tree git cannot list is UNKNOWN, never clean", async () => {
     } finally {
       delete process.env.GIT_CEILING_DIRECTORIES;
     }
+  });
+});
+
+test("a tree git tracks nothing of is UNKNOWN, never clean", async () => {
+  await withApp(good(), async (app) => {
+    git(app.repo, "rm", "-r", "-q", "--cached", ".");
+    const r = await app.run("assets", "check");
+    assert.equal(r.code, 3, r.text);
+    assert.match(r.text, /unknown\(no-file-list\): git tracks no file in /);
   });
 });
 
@@ -291,6 +343,48 @@ test("a submodule in the media root is refused, one elsewhere is named in a note
   assert.deepEqual(rules(linked), ["src/pics linked-directory"]);
 });
 
+test("a link to a directory that cannot be read in full is named in a note, and never passes in silence", async () => {
+  const note = (r, at) => r.lines.filter((l) => l === `note: ${at} is a link to a directory, and a part of it cannot be read. Whether it holds media is not known.`).length;
+  // A plain clone leaves a submodule's directory empty.
+  await withApp({ files: { "README.md": "x" } }, async (app) => {
+    git(app.repo, "update-index", "--add", "--cacheinfo", `160000,${git(app.repo, "rev-parse", "HEAD").trim()},vendor/s`);
+    fs.mkdirSync(path.join(app.dir, "vendor/s"), { recursive: true });
+    link(app, "src/s", "../vendor/s");
+    link(app, "src/vendor", "../vendor");
+    git(app.repo, "add", "src");
+    const r = await app.run("assets", "check");
+    assert.equal(r.code, 0, r.text);
+    assert.deepEqual([note(r, "src/s"), note(r, "src/vendor")], [1, 1], r.text);
+  });
+  // A sparse checkout leaves a file out; a file someone deleted is gone.
+  for (const [drop, notes] of [[leaveOut, 1], [(app, f) => fs.rmSync(path.join(app.repo, f)), 0]]) {
+    await withApp({ root: "web", outside: { "shared/pics/evil.png": null, "shared/pics/a.txt": "x" } }, async (app) => {
+      link(app, "src/pics", "../../shared/pics");
+      app.add();
+      drop(app, "shared/pics/evil.png");
+      const r = await app.run("assets", "check");
+      assert.equal(r.code, 0, r.text);
+      assert.equal(note(r, "src/pics"), notes, r.text);
+    });
+  }
+});
+
+test("where git writes links as text files, a tracked link in the media root is refused as on any other computer", async () => {
+  await withApp({ root: "web", assets: noMedia, outside: { "shared/docs/a.txt": "x" } }, async (app) => {
+    link(app, PICS, "../../../shared/docs");
+    link(app, "src/docs", "../../shared/docs");
+    app.add();
+    git(app.repo, "config", "core.symlinks", "false");
+    for (const rel of [PICS, "src/docs"]) fs.rmSync(path.join(app.dir, rel));
+    git(app.repo, "checkout", "--", ".");
+    assert.ok(fs.lstatSync(path.join(app.dir, PICS)).isFile());
+    const r = await app.run("assets", "check");
+    assert.equal(r.code, 1, r.text);
+    assert.deepEqual(rules(r), [`${PICS} linked-directory`]);
+    assert.match(r.text, /note: src\/docs is a link that leads to nothing here/);
+  });
+});
+
 test("a declared file behind a link is told what is in its way, not to run git add", async () => {
   await withApp({ root: "web", outside: { "shared/pics/a.png": bytesFor(A) }, assets: good().assets }, async (app) => {
     link(app, PICS, "../../../shared/pics");
@@ -313,6 +407,20 @@ test("an app root in the media root, or around it, hides nothing and is a findin
       assert.deepEqual(rules(r).sort(), [`${root}/design app-in-media-root`, `${evil} undeclared-file`].sort(), root);
     });
   }
+});
+
+test("the app's own design folder makes no nested app, wherever --source says it is", async () => {
+  const at = (design, files, assets, ...more) =>
+    withApp({ source: null, assets: null, files: { [`${design}/language.dtcg.json`]: "{}", [`${design}/assets.json`]: assets, ...files } }, (app) =>
+      app.run("assets", "check", "--source", `${design}/language.dtcg.json`, ...more));
+  const deeper = await at("app/design", { "app/y.png": null }, manifest());
+  assert.deepEqual(rules(deeper), ["app/y.png undeclared-file"], deeper.text);
+  assert.doesNotMatch(deeper.text, /an app of its own/);
+  const extension = await at("src/design", { "src/media/images/a.png": null }, manifest({ framework: "browser-extension", files: [entry("src/media/images/a.png", "images", { sha256: sha(bytesFor("src/media/images/a.png")) })] }));
+  assert.equal(extension.code, 0, extension.text);
+  // A design folder inside the app's own hides none of the app's originals.
+  const inside = await at("design", { "design/design/compiled.json": "{}", "design/sources/images/b.png": null }, manifest());
+  assert.deepEqual(rules(inside), ["design/sources/images/b.png undeclared-file"], inside.text);
 });
 
 test("every other nested app that is skipped is named in a note", async () => {
@@ -485,11 +593,14 @@ test("a moved file with the same content is not new, from inside the app or from
 });
 
 test("a file changed in place keeps its path and is not new", async () => {
-  await withApp({ files: { [A]: null }, assets: manifest({ files: [entry(A, "images", UNKNOWN_FACTS)] }) }, async (app) => {
-    app.write(A, bytesFor(A, "retouched"));
-    await app.run("assets", "sync");
-    assert.equal((await app.run("assets", "check", "--base", "HEAD")).code, 0);
-  });
+  for (const root of [".", "apps/web"]) {
+    await withApp({ root, files: { [A]: null }, assets: manifest({ files: [entry(A, "images", UNKNOWN_FACTS)] }) }, async (app) => {
+      app.write(A, bytesFor(A, "retouched"));
+      await app.run("assets", "sync");
+      const r = await app.run("assets", "check", "--base", "HEAD");
+      assert.equal(r.code, 0, `${root}: ${r.text}`);
+    });
+  }
 });
 
 test("a base that cannot be resolved exits 3, with findings or without", async () => {

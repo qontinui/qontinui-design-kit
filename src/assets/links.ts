@@ -5,7 +5,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { listTracked, toplevelOf } from "./git.js";
+import { listDeleted, listTracked, toplevelOf } from "./git.js";
 
 export interface DirectoryLink {
   path: string;
@@ -28,6 +28,15 @@ export function isPlainFile(rootDir: string, rel: string): boolean {
     return fs.lstatSync(abs).isFile() && fs.realpathSync(abs) === abs;
   } catch {
     return false;
+  }
+}
+
+/** What is at a path, a link not followed; null when nothing is. */
+export function onDisk(abs: string): fs.Stats | null {
+  try {
+    return fs.lstatSync(abs);
+  } catch {
+    return null;
   }
 }
 
@@ -55,7 +64,11 @@ export function mediaBehind(rootDir: string, link: string, isMedia: (path: strin
 
   const entries = (dir: string): { name: string; kind: "file" | "symlink" | "directory" }[] => {
     if (own !== null && toplevelOf(dir) === own) {
-      return listTracked(dir).map((f) => ({ name: f.path, kind: f.kind === "submodule" ? "directory" : f.kind }));
+      const tracked = listTracked(dir);
+      // `./`: this directory is itself a submodule that is not checked out.
+      if (tracked.some((f) => f.path === "./")) throw new Error("not checked out");
+      const deleted = listDeleted(dir);
+      return tracked.filter((f) => !deleted.has(f.path)).map((f) => ({ name: f.path, kind: f.kind === "submodule" ? "directory" : f.kind }));
     }
     return fs
       .readdirSync(dir, { withFileTypes: true })
@@ -75,6 +88,7 @@ export function mediaBehind(rootDir: string, link: string, isMedia: (path: strin
     }
     return listed.some(({ name, kind }) => {
       const abs = path.join(dir, name);
+      if (onDisk(abs) === null) unread = true;
       const to = kind === "directory" ? kind : leadsTo(abs);
       if (to === "directory") return holds(abs, `${as}/${name}`);
       return to === "file" && isMedia(`${as}/${name}`, abs);

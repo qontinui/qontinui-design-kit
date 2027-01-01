@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { gitEnv } from "../git-env.js";
+import { oneLine } from "./findings.js";
 
 function git(root: string, args: readonly string[]): string {
   return execFileSync("git", ["-C", root, ...args], { env: gitEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 * 1024 * 1024 });
@@ -47,6 +48,15 @@ export function listTracked(dir: string): TrackedFile[] {
   return [...files.values()];
 }
 
+/**
+ * The tracked files at and below `dir` that were deleted from disk. A file that
+ * is missing for another reason is not among them: a sparse checkout left it
+ * out, or its name is not UTF-8 and the path read from git is not its own.
+ */
+export function listDeleted(dir: string): Set<string> {
+  return new Set(git(dir, ["ls-files", "--deleted", "-z"]).split("\0"));
+}
+
 /** The files git tracks at and below `root`, so build output never counts. */
 export function trackedFiles(root: string): TrackedFile[] {
   let files: TrackedFile[];
@@ -57,6 +67,22 @@ export function trackedFiles(root: string): TrackedFile[] {
   }
   if (files.length === 0) throw new Error(`unknown(no-file-list): git tracks no file in ${root}. Add the files with \`git add\` first; a check that read nothing has judged nothing.`);
   return files;
+}
+
+/** Each of `missing` is tracked and not on disk. That is fine for a deleted file; any other was never read, so it is UNKNOWN. */
+export function requireDeleted(root: string, missing: readonly string[]): void {
+  let deleted: Set<string>;
+  try {
+    deleted = listDeleted(root);
+  } catch (e) {
+    throw new Error(`unknown(file-not-read): git cannot list the deleted files of ${root}: ${why(e)}.`);
+  }
+  const unread = missing.filter((p) => !deleted.has(p));
+  if (unread.length === 0) return;
+  const files = unread.length === 1 ? `${unread[0]}. It is` : `${unread[0]} and ${unread.length - 1} more files. They are`;
+  throw new Error(
+    oneLine(`unknown(file-not-read): git tracks ${files} not on disk here, and git does not say that someone deleted ${unread.length === 1 ? "it" : "them"}. A sparse checkout leaves files out: run \`git sparse-checkout disable\`. A file whose name is not UTF-8 cannot be read: rename it.`),
+  );
 }
 
 export interface BaseTree {

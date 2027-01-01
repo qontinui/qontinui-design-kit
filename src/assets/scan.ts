@@ -1,8 +1,8 @@
 /** The media files of one app: what git tracks below its root, without the apps nested in it. */
 import fs from "node:fs";
 import path from "node:path";
-import { trackedFiles, type TrackedFile } from "./git.js";
-import { leadsTo, touches, type DirectoryLink } from "./links.js";
+import { requireDeleted, trackedFiles, type TrackedFile } from "./git.js";
+import { leadsTo, onDisk, touches, type DirectoryLink } from "./links.js";
 import { rowOf, isLottie } from "./recognise.js";
 
 /** A `design/` with one of these makes its directory an app root. */
@@ -58,7 +58,8 @@ export function mediaTest({ mediaRoot, sources }: ScanFolders): (p: string, abs:
 
 export function scanApp(rootDir: string, folders: ScanFolders): AppFiles {
   const all = trackedFiles(rootDir);
-  const roots = nestedAppRoots(all);
+  // The app's own design directory may lie deeper than its root. It makes no other app there.
+  const roots = nestedAppRoots(all).filter((n) => !folders.sources.startsWith(n + "/"));
   const { mediaRoot } = folders;
   const misplaced = mediaRoot === null ? [] : roots.filter((n) => touches(n, mediaRoot));
   const nested = roots.filter((n) => !misplaced.includes(n));
@@ -67,6 +68,7 @@ export function scanApp(rootDir: string, folders: ScanFolders): AppFiles {
   const files: TrackedFile[] = [];
   const media: TrackedFile[] = [];
   const links: DirectoryLink[] = [];
+  const missing: string[] = [];
   for (const f of all) {
     if (nestedOwner(f.path, nested) !== null) continue;
     if (f.kind === "submodule") {
@@ -74,11 +76,12 @@ export function scanApp(rootDir: string, folders: ScanFolders): AppFiles {
       continue;
     }
     const abs = path.join(rootDir, f.path);
-    // A tracked file that was deleted and not yet committed is on its way out. One that became a link is a link.
-    const st = fs.lstatSync(abs, { throwIfNoEntry: false });
-    if (!st || !(st.isFile() || st.isSymbolicLink())) continue;
+    const st = onDisk(abs);
+    if (st === null) missing.push(f.path);
+    if (!(st?.isFile() || st?.isSymbolicLink())) continue;
+    // A file that became a link is a link. A link that is a plain file on disk was written as text (core.symlinks=false), and leads nowhere.
     const kind = st.isSymbolicLink() ? "symlink" : f.kind;
-    const to = kind === "symlink" ? leadsTo(abs) : "file";
+    const to = kind === "file" ? "file" : st.isSymbolicLink() ? leadsTo(abs) : "nothing";
     const counts = to !== "directory" && isMedia(f.path, abs);
     if (to === "directory" || (to === "nothing" && !counts)) {
       links.push({ path: f.path, kind: "symlink", resolves: to === "directory" });
@@ -87,5 +90,7 @@ export function scanApp(rootDir: string, folders: ScanFolders): AppFiles {
     files.push({ path: f.path, kind });
     if (counts) media.push({ path: f.path, kind });
   }
+  // A tracked file that was deleted and not yet committed is on its way out. Any other missing one was not read.
+  if (missing.length > 0) requireDeleted(rootDir, missing);
   return { files, media, nested, misplaced, links };
 }
