@@ -79,7 +79,7 @@ export function requireDeleted(root: string, missing: readonly string[]): void {
   }
   const unread = missing.filter((p) => !deleted.has(p));
   if (unread.length === 0) return;
-  const files = unread.length === 1 ? `${unread[0]}. It is` : `${unread[0]} and ${unread.length - 1} more files. They are`;
+  const files = unread.length === 1 ? `${unread[0]}. It is` : `${unread[0]} and ${unread.length - 1} more. They are`;
   throw new Error(
     oneLine(`unknown(file-not-read): git tracks ${files} not on disk here, and git does not say that someone deleted ${unread.length === 1 ? "it" : "them"}. A sparse checkout leaves files out: run \`git sparse-checkout disable\`. A file whose name is not UTF-8 cannot be read: rename it.`),
   );

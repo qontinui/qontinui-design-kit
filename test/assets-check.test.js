@@ -184,7 +184,7 @@ test("a tracked file a sparse checkout left out was not read: UNKNOWN, with its 
     assert.match(r.text, /unknown\(file-not-read\): git tracks docs\/b\.png\. It is not on disk here/);
     assert.equal((await app.run("compile")).code, 3, "compile counts the excluded files from the same list");
     leaveOut(app, "docs/c.txt");
-    assert.match((await app.run("assets", "check")).text, /git tracks docs\/b\.png and 1 more files\. They are/);
+    assert.match((await app.run("assets", "check")).text, /git tracks docs\/b\.png and 1 more\. They are/);
   });
   await withApp({ files: { "docs/b.png": null }, assets: null }, async (app) => {
     leaveOut(app, "docs/b.png");
