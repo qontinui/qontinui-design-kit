@@ -3,8 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { LOOK_PARTS } from "../dist/index.js";
+import { LOOK_PARTS, parseAssets } from "../dist/index.js";
 import { bytesFor, entry, manifest, sha, withApp } from "./app.js";
+import { ROOT } from "./helpers.js";
 import { leaf } from "./project.js";
 
 const SHIPS = "in_use(shop@c44d493)";
@@ -108,6 +109,25 @@ test("every media entry has the same keys, whichever list it came from, and a fa
     assert.deepEqual([draft.title, draft.used_for, draft.alt, draft.ai_generated], [null, null, null, null]);
     assert.deepEqual([draft.origin, draft.licence], ["unknown", "unknown"], "the two closed lists keep their own word");
     assert.deepEqual([of("src-tauri/icons/icon.png").decorative, of("src-tauri/icons/icon.png").required_by, of(LOGO).role], [true, "Tauri reads it here.", "logo"]);
+  });
+});
+
+test("the README shows the shape that is written: its manifest is read, and its entries have the keys of real ones, in order", async () => {
+  const blocks = [...fs.readFileSync(path.join(ROOT, "README.md"), "utf8").matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]);
+  const shown = JSON.parse(blocks.find((b) => b.includes('"schema_version": 1')));
+  shown.files[0].sha256 = "0".repeat(64);
+  assert.doesNotThrow(() => parseAssets(shown));
+  const example = JSON.parse(blocks.find((b) => b.includes('"typefaces"')));
+  await withApp(app(), async (a) => {
+    await a.run("compile");
+    const c = a.readJson(COMPILED);
+    for (const [name, want, got] of [
+      ...["parts", "main_colours", "typefaces"].map((k) => [`look.${k}`, example.look[k][0], c.look[k]]),
+      ...["leaves", "media", "libraries", "excluded"].map((k) => [k, example[k][0], c[k]]),
+    ]) {
+      assert.ok(got.length > 0, name);
+      for (const x of got) assert.deepEqual(Object.keys(x), Object.keys(want), name);
+    }
   });
 });
 
