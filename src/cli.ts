@@ -4,6 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compileSource, driftedOutputs, writeOutputs } from "./compile/compile.js";
+import { ManifestError, formatFinding } from "./assets/findings.js";
+import type { ManifestLocation } from "./assets/manifest.js";
+import { FRAMEWORKS, type Framework } from "./assets/types.js";
+import { compiledDrift, compileStyle, writeCompiled } from "./compile/style.js";
 import { compareBounds, formatMove, stepSummary } from "./diff/diff.js";
 import type { ThresholdEntry } from "./emit/budgets.js";
 import { isUrlTarget } from "./door/inject.js";
@@ -13,7 +17,8 @@ import { SourceError, GROUPS } from "./source/schema.js";
 
 const USAGE = `design-kit <command> [options]
 
-  compile                    compile design/language.dtcg.json into the output dir
+  compile                    compile design/language.dtcg.json into the output dir, and the look and the media
+                             of the app into compiled.json beside the source
   compile --check            exit 1 when the committed outputs differ from a fresh compile
   status                     print each group's state and the next undeclared group
   diff --base <ref>          print LOOSENED lines for budgets and thresholds that moved toward permissive; exit 0
@@ -25,13 +30,24 @@ const USAGE = `design-kit <command> [options]
                              a page whose stylesheet did not load is UNKNOWN (exit 3). A file target
                              resolves against the current directory, the guide against --root
   index [--check]            write (or check) the component index between the markers in CLAUDE.md
+  assets init [--framework <name>] [--title <title>]
+                             write the first design/assets.json from the files git tracks; a fact the files do
+                             not show is written as unknown
+  assets sync                fill the sha256 and bytes of every file design/assets.json declares
+  assets check [--base <ref>]
+                             exit 1 when design/assets.json and the files git tracks disagree: one line per
+                             finding, with the file, the rule and the remedy. With --base, a file that is new
+                             since <ref> may not have an origin, a licence or an AI mark that is not known;
+                             a ref that cannot be resolved is UNKNOWN (exit 3)
 
 options
   --root <dir>       project root (default: cwd)
   --source <file>    source file, relative to --root (default: design/language.dtcg.json)
   --out <dir>        output dir, relative to --root (default: src/design)
-  --base <ref>       git ref to compare against (diff)
+  --base <ref>       git ref to compare against (diff, assets check)
   --file <file>      specimen.html (specimen), CLAUDE.md (index), state-coverage.json (check-states), relative to --root
+  --framework <name> the kind of app, when its config files do not show it (assets init)
+  --title <title>    the product's name as a person reads it (assets init)
   --kit-dir <dir>    directory holding the kit's .tsx sources or .d.ts declarations (index)
   --storage-state <file>
                      a Playwright storageState the door's browser starts from, for an authed route
@@ -40,12 +56,15 @@ options
                      element, unmatched rules, stylesheets, instrument, exit code and, on exit 3, the
                      unknown(...) reason; relative to --root
 
-exit codes: 0 ok, 1 drift or findings, 2 refused or misused, 3 UNKNOWN (the instrument could not measure);
+exit codes: 0 ok, 1 drift or findings, 2 refused or misused, 3 UNKNOWN (the instrument could not measure, the
+list of files or the --base ref could not be read);
 a validate-guide --json report that cannot be written exits 2 after the verdict is printed
 `;
 
 interface Args {
   command: string | null;
+  /** The word after a command that has subcommands (`assets check`). */
+  subcommand: string | null;
   positional: string[];
   check: boolean;
   root: string;
@@ -56,6 +75,8 @@ interface Args {
   kitDir: string | null;
   storageState: string | null;
   json: string | null;
+  framework: string | null;
+  title: string | null;
 }
 
 /** A value flag's value is present: not missing, not empty, not the next option. One predicate for parseArgs and the raw-argv scan. */
@@ -64,7 +85,7 @@ function hasValue(next: string | undefined): next is string {
 }
 
 export function parseArgs(argv: string[]): Args {
-  const a: Args = { command: null, positional: [], check: false, root: process.cwd(), source: "design/language.dtcg.json", out: "src/design", base: null, file: null, kitDir: null, storageState: null, json: null };
+  const a: Args = { command: null, subcommand: null, positional: [], check: false, root: process.cwd(), source: "design/language.dtcg.json", out: "src/design", base: null, file: null, kitDir: null, storageState: null, json: null, framework: null, title: null };
   let i = 0;
   const flagValue = (flag: string): string => {
     const next = argv[++i];
@@ -81,6 +102,7 @@ export function parseArgs(argv: string[]): Args {
       else a[key] = given;
     } else if (v.startsWith("-")) throw new Error(`unknown option ${v}`);
     else if (a.command === null) a.command = v;
+    else if (a.subcommand === null && Object.hasOwn(SUBCOMMANDS, a.command)) a.subcommand = v;
     else a.positional.push(v);
   }
   return a;
@@ -88,7 +110,10 @@ export function parseArgs(argv: string[]): Args {
 
 type Out = (s: string) => void;
 
-const COMMANDS = ["compile", "status", "diff", "lint-classes", "specimen", "check-states", "validate-guide", "index"];
+const COMMANDS = ["compile", "status", "diff", "lint-classes", "specimen", "check-states", "validate-guide", "index", "assets"];
+
+/** The commands whose next word is part of the command. */
+const SUBCOMMANDS: Readonly<Record<string, readonly string[]>> = { assets: ["init", "sync", "check"] };
 
 /** Two paths name one file: equal, or (both existing) the same device and inode, which a case-insensitive filesystem needs. */
 function samePath(a: string, b: string): boolean {
@@ -137,6 +162,8 @@ const VALUE_OPTIONS = {
   "--kit-dir": "kitDir",
   "--storage-state": "storageState",
   "--json": "json",
+  "--framework": "framework",
+  "--title": "title",
 } as const satisfies Record<string, keyof Args>;
 const VALUE_FLAGS: ReadonlySet<string> = new Set(Object.keys(VALUE_OPTIONS));
 
@@ -262,9 +289,28 @@ export async function main(argv: string[], out: Out = (s) => process.stdout.writ
     out(USAGE);
     return args.command === null ? 0 : 2;
   }
-  const arity: Record<string, number> = { compile: 0, status: 0, diff: 0, specimen: 0, index: 0, "lint-classes": 1, "check-states": 1, "validate-guide": 2 };
+  const arity: Record<string, number> = { compile: 0, status: 0, diff: 0, specimen: 0, index: 0, assets: 0, "lint-classes": 1, "check-states": 1, "validate-guide": 2 };
   if ((args.storageState !== null || args.json !== null) && args.command !== "validate-guide") {
     out(`design-kit: --storage-state and --json apply to validate-guide only\n` + USAGE);
+    return 2;
+  }
+  const subcommands = SUBCOMMANDS[args.command];
+  if (subcommands !== undefined && (args.subcommand === null || !subcommands.includes(args.subcommand))) {
+    out(`design-kit: ${args.command} needs one of ${subcommands.join(", ")}${args.subcommand === null ? "" : `, not ${args.subcommand}`}\n` + USAGE);
+    return 2;
+  }
+  // An option a command would ignore is refused: `assets sync --base main` compares nothing.
+  const assets = args.command === "assets" ? args.subcommand : null;
+  const misplaced =
+    (args.framework !== null || args.title !== null) && assets !== "init"
+      ? "--framework and --title apply to assets init only"
+      : assets !== null && assets !== "check" && args.base !== null
+        ? `--base does not apply to assets ${assets}`
+        : assets !== null && args.check
+          ? "assets takes no --check; the command is `assets check`"
+          : null;
+  if (misplaced !== null) {
+    out(`design-kit: ${misplaced}\n` + USAGE);
     return 2;
   }
   if (args.positional.length > (arity[args.command] ?? 0)) {
@@ -286,12 +332,19 @@ export async function main(argv: string[], out: Out = (s) => process.stdout.writ
         return await checkStatesCommand(args, out);
       case "validate-guide":
         return await validateGuideCommand(args, out);
+      case "assets":
+        return await assetsCommand(args, out);
       default:
         return await indexCommand(args, out);
     }
   } catch (e) {
     if (e instanceof SourceError) {
       out("design-kit: the source was refused:\n  " + e.problems.join("\n  "));
+      return 2;
+    }
+    if (e instanceof ManifestError) {
+      for (const f of e.findings) out(formatFinding(f));
+      out("design-kit: the media manifest was refused");
       return 2;
     }
     const msg = (e as Error).message;
@@ -303,8 +356,15 @@ export async function main(argv: string[], out: Out = (s) => process.stdout.writ
 const sourcePathOf = (a: Args): string => path.resolve(a.root, a.source);
 const outDirOf = (a: Args): string => path.resolve(a.root, a.out);
 
+/** Where the media manifest and compiled.json sit: beside the design source. */
+function manifestLocation(args: Args): ManifestLocation {
+  const designDir = path.relative(args.root, path.dirname(sourcePathOf(args))).split(path.sep).join("/");
+  return { rootDir: args.root, designDir: designDir === "" ? "." : designDir };
+}
+
 async function compileCommand(args: Args, out: Out): Promise<number> {
-  const { outputs, report } = await compileSource({ sourcePath: sourcePathOf(args), rootDir: args.root });
+  const result = await compileSource({ sourcePath: sourcePathOf(args), rootDir: args.root });
+  const { outputs, report } = result;
   const outDir = outDirOf(args);
   if (args.command === "status") {
     for (const g of GROUPS) out(`${g}: ${report.groups[g].state}`);
@@ -312,18 +372,26 @@ async function compileCommand(args: Args, out: Out): Promise<number> {
     out(`next undeclared group: ${report.next_undeclared_group ?? "none"}`);
     return 0;
   }
+  const at = manifestLocation(args);
+  const style = compileStyle(result, at);
   if (args.check) {
     const drifted = driftedOutputs(outDir, outputs);
-    if (drifted.length > 0) {
-      out(`design-kit: drift in ${drifted.join(", ")} (run \`design-kit compile\`)`);
-      return 1;
-    }
+    const compiled = compiledDrift(at, style);
+    if (drifted.length > 0) out(`design-kit: drift in ${drifted.join(", ")} (run \`design-kit compile\`)`);
+    if (compiled !== null) out(`design-kit: ${compiled}`);
+    if (drifted.length > 0 || compiled !== null) return 1;
     out("design-kit: outputs match a fresh compile");
     return 0;
   }
   writeOutputs(outDir, outputs);
+  writeCompiled(at, style);
   const undeclared = Object.entries(report.groups).filter(([, g]) => g.state === "undeclared").map(([n]) => n);
   out(`design-kit: wrote ${Object.keys(outputs).length} files to ${path.relative(args.root, outDir) || "."}`);
+  out(
+    style.kind === "style"
+      ? `design-kit: wrote ${at.designDir}/compiled.json`
+      : `design-kit: wrote no compiled.json: ${at.designDir}/assets.json says this repo has no app (${style.reason})`,
+  );
   out(`undeclared groups: ${undeclared.length ? undeclared.join(", ") : "none"}; identity: ${report.identity.state}`);
   return 0;
 }
@@ -363,6 +431,46 @@ async function diffCommand(args: Args, out: Out): Promise<number> {
   if (summary) fs.appendFileSync(summary, stepSummary(args.base, moves, unreadable));
   // D6: a loosening is marked, never failed, so the verb exits 0 whatever it finds.
   return 0;
+}
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+async function assetsCommand(args: Args, out: Out): Promise<number> {
+  const at = manifestLocation(args);
+  if (args.subcommand === "init") {
+    if (args.framework !== null && !(FRAMEWORKS as readonly string[]).includes(args.framework)) {
+      out(`design-kit: --framework ${args.framework} is not known; use one of ${FRAMEWORKS.join(", ")}`);
+      return 2;
+    }
+    const { initAssets } = await import("./assets/init.js");
+    const r = initAssets({ ...at, framework: args.framework as Framework | null, title: args.title });
+    out(`design-kit assets init: wrote ${r.file} (${r.framework}): ${plural(r.files, "file")}, ${r.placed} placed by a framework`);
+    for (const line of r.next) out(`to write: ${line}`);
+    out("then: move each file to the folder `design-kit assets check` names, correct its path, and run `design-kit assets sync`");
+    return 0;
+  }
+  if (args.subcommand === "sync") {
+    const { syncAssets } = await import("./assets/sync.js");
+    const r = syncAssets(at);
+    for (const f of r.findings) out(formatFinding(f));
+    for (const p of r.updated) out(`updated ${p}`);
+    out(`design-kit assets sync: ${r.declared} declared, ${r.updated.length} updated, ${plural(r.findings.length, "finding")}`);
+    return r.findings.length > 0 ? 1 : 0;
+  }
+  if (args.base?.startsWith("-")) {
+    out(`design-kit: --base ${args.base} is not a git ref\n` + USAGE);
+    return 2;
+  }
+  const { checkAssets } = await import("./assets/check.js");
+  const r = checkAssets({ ...at, base: args.base });
+  if (r.noApps !== null) {
+    out(`design-kit assets check: this repo has no app (${r.noApps}); nothing to check`);
+    return 0;
+  }
+  for (const f of r.findings) out(formatFinding(f));
+  for (const n of r.notes) out(`note: ${n}`);
+  out(`design-kit assets check: ${plural(r.media, "media file")}, ${plural(r.findings.length, "finding")}${args.base ? ` (new files judged against ${args.base})` : ""}`);
+  return r.findings.length > 0 ? 1 : 0;
 }
 
 function lintCommand(args: Args, out: Out): number {

@@ -6,9 +6,38 @@ export type { CompileOptions, CompileReport, CompileResult } from "./compile/com
 // The kit's width and height conditions, compiled per project into conditions.css.
 export { computedLength, conditionsOf, emitConditions, CONDITION_LEAVES } from "./emit/conditions.js";
 export type { ConditionalSource, ConditionsReport, ConditionState } from "./emit/conditions.js";
+// The look and the media of an app: design/assets.json in, design/compiled.json out.
+export { COMPILED_FILE, compiledDrift, compileStyle, writeCompiled } from "./compile/style.js";
+export type { StyleOutcome } from "./compile/style.js";
+export { COMPILED_SCHEMA_VERSION, LOOK_PARTS, LOOK_STATES, PLACEMENTS } from "./assets/compiled-types.js";
+export type {
+  CompiledExclusion,
+  CompiledLeaf,
+  CompiledLibrary,
+  CompiledMedia,
+  CompiledStyle,
+  LookPart,
+  LookPartId,
+  LookState,
+  MainColour,
+  Placement,
+  Typeface,
+} from "./assets/compiled-types.js";
+export { CATEGORIES, MEDIA_TYPES, MEDIA_TYPE_TABLE } from "./assets/media-types.js";
+export type { Category, MediaType, MediaTypeRow } from "./assets/media-types.js";
+export { ASSETS_SCHEMA_VERSION, EXCLUDE_REASONS, FRAMEWORKS, LICENCE_WORDS, ORIGINS } from "./assets/types.js";
+export type { AssetFile, AssetsDocument, AssetsManifest, Exclusion, Framework, FrameworkPlacedFile, Library, LogoIdentity, ManagedDirectory, NoAppsManifest, Origin } from "./assets/types.js";
+export { ManifestError, formatFinding } from "./assets/findings.js";
+export type { Finding as AssetsFinding } from "./assets/findings.js";
+export { parseAssets } from "./assets/manifest.js";
+export { MEDIA_ROOTS } from "./assets/layout.js";
+export { bytesMatch } from "./assets/recognise.js";
+export { checkAssets } from "./assets/check.js";
+export { initAssets } from "./assets/init.js";
+export { syncAssets } from "./assets/sync.js";
 export { parseSource } from "./source/parse.js";
 export { SourceError, GROUPS } from "./source/schema.js";
-export type { DesignSource, Leaf, GroupName, SourceKind } from "./source/schema.js";
+export type { DesignSource, Leaf, GroupName, MainColourSpec, SourceKind } from "./source/schema.js";
 export * as craft from "./craft/arithmetic.js";
 export { loadTokenPackage, tokenLeaves, TOKEN_PACKAGE } from "./adapters/design-tokens.js";
 
