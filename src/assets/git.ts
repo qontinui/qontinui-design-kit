@@ -5,9 +5,10 @@
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { gitEnv } from "../git-env.js";
 
 function git(root: string, args: readonly string[]): string {
-  return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 * 1024 * 1024 });
+  return execFileSync("git", ["-C", root, ...args], { env: gitEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 * 1024 * 1024 });
 }
 
 const why = (e: unknown): string => {

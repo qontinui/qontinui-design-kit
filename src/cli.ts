@@ -8,6 +8,7 @@ import { ManifestError, formatFinding, oneLine } from "./assets/findings.js";
 import type { ManifestLocation } from "./assets/manifest.js";
 import { FRAMEWORKS, type Framework } from "./assets/types.js";
 import { compiledDrift, compileStyle, writeCompiled } from "./compile/style.js";
+import { gitEnv } from "./git-env.js";
 import { compareBounds, formatMove, stepSummary } from "./diff/diff.js";
 import type { ThresholdEntry } from "./emit/budgets.js";
 import { isUrlTarget } from "./door/inject.js";
@@ -398,7 +399,7 @@ async function compileCommand(args: Args, out: Out): Promise<number> {
 
 function gitShow(root: string, ref: string, rel: string): string | null {
   try {
-    return execFileSync("git", ["-C", root, "show", `${ref}:./${rel.split(path.sep).join("/")}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", ["-C", root, "show", `${ref}:./${rel.split(path.sep).join("/")}`], { env: gitEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null;
   }
