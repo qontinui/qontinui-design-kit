@@ -83,7 +83,8 @@ export function scanApp(rootDir: string, folders: ScanFolders): AppFiles {
     const kind = st.isSymbolicLink() ? "symlink" : f.kind;
     const at = kind === "symlink" && st.isFile() ? path.resolve(path.dirname(abs), fs.readFileSync(abs, "utf8")) : abs;
     const to = kind === "file" ? "file" : leadsTo(at);
-    const counts = to !== "directory" && isMedia(f.path, at);
+    // `abs` too: a real file that replaced the link, not yet staged, is no link text.
+    const counts = to !== "directory" && (isMedia(f.path, at) || isMedia(f.path, abs));
     if (to === "directory" || (to === "nothing" && !counts)) {
       links.push({ path: f.path, kind: "symlink", resolves: to === "directory" });
       continue;

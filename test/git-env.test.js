@@ -57,6 +57,15 @@ test("in a hook of a linked worktree, check lists the files of the app, by the i
     git(tree, "reset", "-q");
     assert.equal((await run("assets", "check")).code, 0, "the worktree's own index does not hold the picture");
     assert.deepEqual(found(await withEnv({ ...hook, GIT_INDEX_FILE: next }, () => run("assets", "check"))), undeclared);
+
+    // In a checkout reached through a linked folder git spells the path as it was typed.
+    const typed = `${tree}-typed`;
+    fs.symlinkSync(hook.GIT_DIR, typed);
+    try {
+      assert.deepEqual(found(await withEnv({ ...hook, GIT_INDEX_FILE: path.join(typed, "next-index") }, () => run("assets", "check"))), undeclared);
+    } finally {
+      fs.rmSync(typed);
+    }
   });
 });
 
@@ -71,9 +80,19 @@ test("in a hook of a superproject, an app in a submodule is listed by its own in
         const code = await main(["assets", "check", "--root", path.join(app.repo, "site")], (s) => lines.push(...s.split("\n")));
         return { code, lines };
       };
-      const r = await withEnv({ GIT_DIR: gitDir, GIT_INDEX_FILE: path.join(gitDir, "index"), GIT_PREFIX: "" }, check);
-      assert.equal(r.code, 1, r.lines.join("\n"));
-      assert.deepEqual(found(r), [{ file: "n.png", rule: "undeclared-file" }]);
+      const index = { GIT_INDEX_FILE: path.join(gitDir, "index"), GIT_PREFIX: "" };
+      const from = process.cwd();
+      // `cd site && design-kit assets check`: in the main checkout git sets no GIT_DIR, and the folder is the submodule's.
+      process.chdir(path.join(app.repo, "site"));
+      try {
+        for (const hook of [{ GIT_DIR: gitDir, ...index }, index]) {
+          const r = await withEnv(hook, check);
+          assert.equal(r.code, 1, r.lines.join("\n"));
+          assert.deepEqual(found(r), [{ file: "n.png", rule: "undeclared-file" }]);
+        }
+      } finally {
+        process.chdir(from);
+      }
     });
   });
 });
@@ -98,9 +117,9 @@ test("in the same hook, diff --base reads the app's own budgets", async () => {
   });
 });
 
-// `GIT_DIR: "a"` is no repo, so nothing shows that the index is the app's.
+// A relative GIT_INDEX_FILE is git's default, `.git/index`, which a child finds by itself.
 test("a git child gets no variable that may name another repo, and every other one", () =>
-  withEnv({ GIT_DIR: "a", GIT_WORK_TREE: "b", GIT_PREFIX: "c", GIT_INDEX_FILE: "d", GIT_TERMINAL_PROMPT: "0" }, () => {
+  withEnv({ GIT_DIR: "a", GIT_WORK_TREE: "b", GIT_PREFIX: "c", GIT_INDEX_FILE: ".git/index", GIT_TERMINAL_PROMPT: "0" }, () => {
     const names = (env) => ["GIT_DIR", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_INDEX_FILE", "GIT_TERMINAL_PROMPT", "PATH"].filter((k) => k in env);
     assert.deepEqual(names(gitEnv(process.cwd())), ["GIT_TERMINAL_PROMPT", "PATH"]);
     assert.deepEqual(names(otherRepoEnv()), ["GIT_TERMINAL_PROMPT", "PATH"]);
