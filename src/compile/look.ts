@@ -201,11 +201,12 @@ function standsIn(part: LookPartId, state: LookState, leaves: readonly CompiledL
 }
 
 function logoPart(name: string, identity: LogoIdentity | null): LookPart {
-  const base = { part: "logo" as const, name, leaves: [] };
-  if (identity === null) return { ...base, state: "undecided", values: [], stands_in: "the product's name as text", reason: null };
-  if (identity.logo === "undecided") return { ...base, state: "undecided", values: [], stands_in: identity.stands_in ?? null, reason: null };
-  if (identity.logo === "none") return { ...base, state: "none", values: [], stands_in: null, reason: identity.reason ?? null };
-  return { ...base, state: "decided", values: [identity.logo], stands_in: null, reason: null };
+  // One literal, so the logo's keys come in the order of the other parts'.
+  const say = (state: LookState, values: string[], stands_in: string | null, reason: string | null): LookPart => ({ part: "logo", name, state, values, leaves: [], stands_in, reason });
+  if (identity === null) return say("undecided", [], "the product's name as text", null);
+  if (identity.logo === "undecided") return say("undecided", [], identity.stands_in ?? null, null);
+  if (identity.logo === "none") return say("none", [], null, identity.reason ?? null);
+  return say("decided", [identity.logo], null, null);
 }
 
 /** `look` and `leaves` of `design/compiled.json`. */

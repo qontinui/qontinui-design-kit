@@ -8,7 +8,7 @@ Status: Phases 1 to 6 of plan `2026-11-19-the-visual-system-is-prose-no-build-st
 
 ```sh
 npm install github:qontinui/qontinui-design-kit#<tag-or-sha>   # prepare builds dist/
-npx design-kit compile            # design/language.dtcg.json -> src/design/{tokens.css,tokens.ts,theme.css,compile-report.json}
+npx design-kit compile            # design/language.dtcg.json -> src/design/{tokens.css,tokens.ts,theme.css,compile-report.json} and design/compiled.json
 npx design-kit compile --check    # exit 1 when the committed outputs differ from a fresh compile
 npx design-kit status             # each group's state and the next undeclared group
 npx design-kit diff --base origin/main      # LOOSENED lines for budgets and thresholds that moved toward permissive; exit 0 always
@@ -18,9 +18,12 @@ npx design-kit check-states specimen.html   # forced-state measurement through t
 npx design-kit validate-guide src/design/<app>.styleguide.uibridge.json specimen.html
 npx design-kit validate-guide <guide> http://localhost:3001/route --storage-state auth.json --json out/route.json   # an authed route, machine-readable
 npx design-kit index [--check]              # the component index between the markers in CLAUDE.md
+npx design-kit assets init                  # write the first design/assets.json from the files git tracks
+npx design-kit assets sync                  # fill the sha256 and bytes of every declared file
+npx design-kit assets check [--base origin/main]   # does design/assets.json agree with the files git tracks?
 ```
 
-Exit codes: 0 ok, 1 drift (`--check`) or findings, 2 the source was refused or the command was misused, 3 UNKNOWN (the instrument could not measure). A `validate-guide --json` report that cannot be written exits 2 after the verdict is printed.
+Exit codes: 0 ok, 1 drift (`--check`) or findings, 2 the source was refused or the command was misused, 3 UNKNOWN (the instrument could not measure, or the list of files or the `--base` ref could not be read). A `validate-guide --json` report that cannot be written exits 2 after the verdict is printed.
 
 ## The source: `design/language.dtcg.json`
 
@@ -32,11 +35,27 @@ A DTCG 2025.10 document. Every leaf carries `$extensions.qontinui.source`, one o
 | `resolved(<package>@<ref>)` | read from an imported token package; only an import produces it, a source file cannot state it |
 | `authored(<notification_ref>)` | structural only (a spacing scale, a density budget, a state contract); without a ref it is listed as `unverified-provenance`, stage `draft` |
 | `derived(<rule>)` | computed from a stated rule (`modular-scale`, `spacing-multiple`) with its inputs recorded |
+| `in_use(<repo>@<sha>)` | the value ships today and nobody decided it; `<sha>` is the commit it was read at (7 to 40 hex digits). It goes into every output and counts as not decided |
 | `undeclared` | a compile state: no value is emitted and the report says so; a default is never substituted. It may say why: `"$extensions": { "qontinui": { "source": "undeclared", "reason": "..." } }` puts the reason in the report's `undeclared` list (a `reason` on any other source is refused) |
 
 Groups: `color`, `type`, `space`, `layout`, `motion`, `states`, `budgets`, `thresholds`, `imagery`, `exceptions`.
 
-Identity values (every `color` leaf, `type.family.*`, `imagery.style.*`) can never be `authored`: the compiler refuses the whole source and names the policy clause `ux-priorities/style-is-resolved-from-the-tenants-declared-visual-system`.
+Identity values (every `color` leaf, `type.family.*`, `imagery.style.*`) can never be `authored`: the compiler refuses the whole source and names the policy clause `ux-priorities/style-is-resolved-from-the-tenants-declared-visual-system`. They can be `in_use`, because that states a fact and makes no choice.
+
+Two keys beside `name` say what the values alone cannot:
+
+```json
+"$extensions": { "qontinui": {
+  "name": "shop",
+  "main_colours": [{ "path": "color.brand.primary", "name": "Ocean", "used_for": "Buttons and links." }],
+  "without": { "code_typeface": "The product shows no code." }
+} }
+```
+
+- `main_colours` is an ordered list of one to six colours. Each has the `path` of a colour leaf or role, a `name` and a `used_for`; an entry without one of them is refused. A source without the list has undecided main colours.
+- `without` says that the product has no such part, and why. The parts are `main_colours`, `typeface`, `interface_colours` and `code_typeface`. A source that says so and still states a value for the part is refused. The logo is stated in `design/assets.json` instead.
+
+`compile-report.json` and the style guide (under `look`) carry both, and the `in_use` leaves, when a source uses them. The outputs of a source that uses none of the three are unchanged.
 
 An undeclared identity renders as a CSS **system keyword** (`Canvas`, `CanvasText`, `ButtonFace`, `GrayText`, `Highlight`, `system-ui`, ...) plus state deltas (`color-mix(in oklab, CanvasText 8%, Canvas)`). Those are the browser's values, not a palette the fleet chose. The report says `identity.state: "undeclared"` and lists the roles that fell back.
 
@@ -45,6 +64,187 @@ Resolve first: `"$extensions": { "qontinui": { "import": [{ "package": "@qontinu
 The outputs of Phase 2 are `tokens.css` (`--dk-*` custom properties), `tokens.ts` (typed `tokens` / `vars` constants), `theme.css` (a Tailwind v4 `@theme inline` block that begins `--*: initial`) and `compile-report.json`. Use `@import "tailwindcss"; @import "./design/tokens.css"; @import "./design/theme.css";`. A theme does not stop arbitrary values (`bg-[#f00]`); a later phase ships `design-kit lint-classes` for that.
 
 Craft bands (`src/craft/arithmetic.ts`, `draft`, listed in the report as `out_of_band`, never an error): body line height 120% to 145%, measure 45 to 75 characters, interface motion 100 to 300 ms (a zero duration is a step), contrast as an OKLCH lightness difference of at least 0.40, one shadow light source.
+
+## Where an app keeps its media, and `design/assets.json`
+
+The unit is the **app root**: the directory that holds an app's `design/`. A repo can have several. An app root inside another one is not part of it.
+
+```text
+<app root>/
+  design/
+    language.dtcg.json     the style values
+    assets.json            what each media file is
+    compiled.json          written by `design-kit compile`
+    sources/               editable originals, in the same five folders; never shipped
+  <media root>/
+    brand/  icons/  images/  video/  fonts/      a group folder below a category is allowed
+```
+
+| kind of app | `framework` | media root |
+|---|---|---|
+| Next.js | `next` | `public/media/` |
+| Vite | `vite` | `public/media/` |
+| Expo | `expo` | `assets/media/` |
+| Docusaurus | `docusaurus` | `static/media/` |
+| static site without a build | `static` | `media/` |
+| browser extension | `browser-extension` | `src/media/` |
+| Tauri window with plain HTML | `tauri-html` | `media/` inside the directory `build.frontendDist` names |
+| render package | `render-package` | `assets/media/` |
+
+A file is media when its extension is on this closed list, and nothing else is. The package publishes the list as `@qontinui/design-kit/schema/media-types.json`, and the manifest's JSON Schema as `@qontinui/design-kit/schema/assets.schema.json` (`npm run schemas` writes both).
+
+| type | extensions | recognised by | folders |
+|---|---|---|---|
+| `picture` | `png`, `jpg`, `jpeg`, `webp`, `avif`, `gif`, `svg` | file signature; for SVG the root element | `brand/`, `icons/`, `images/` |
+| `icon_container` | `ico`, `icns` | file signature | `brand/`, `icons/` |
+| `video` | `mp4`, `webm` | file signature | `video/` |
+| `animation` (Lottie) | `json`, only inside `video/` | an object with `v` and `layers` | `video/` |
+| `font` | `woff2`, `woff`, `ttf`, `otf` | file signature | `fonts/` |
+
+```json
+{
+  "schema_version": 1,
+  "title": "Shop",
+  "framework": "next",
+  "identity": { "logo": "public/media/brand/logo.svg" },
+  "files": [
+    {
+      "path": "public/media/brand/logo.svg",
+      "category": "brand",
+      "role": "logo",
+      "title": "Shop logo",
+      "used_for": "Shown at the top of every page.",
+      "alt": "Shop",
+      "sha256": "<filled by assets sync>",
+      "bytes": 1234,
+      "origin": "created",
+      "licence": "own",
+      "ai_generated": false
+    }
+  ],
+  "framework_placed": [],
+  "managed_elsewhere": [],
+  "libraries": [],
+  "excluded": []
+}
+```
+
+- **A file** has `path`, `category`, `title`, `used_for` (one plain sentence), `alt` or `"decorative": true`, `sha256`, `bytes`, `origin` (`created`, `generated`, `licensed`, `vendored`, `unknown`), `licence` (`own`, an SPDX id, `commercial` with a `licence_note`, or `unknown`) and `ai_generated` (`true`, `false`, or `null` for not known). `role`, `source` and `licence_file` (the licence text that travels with it) are optional. A font has a `family`, as the stylesheet spells it, and neither `alt` nor `decorative`. `title`, `used_for`, `alt` and `family` may say `unknown`.
+- **`identity.logo`** is required: the path of a declared file, or `"undecided"` with `stands_in` (what shows instead), or `"none"` with a `reason`.
+- **`framework_placed`** lists files a framework requires at a fixed path, such as `src/app/favicon.ico` or `src-tauri/icons/`. Each also has `required_by`, one sentence.
+- **`managed_elsewhere`** lists directories another manifest owns: `{ "directory", "manifest", "format": "qontinui-studio" }`. The kit reads that manifest and copies nothing from it.
+- **`libraries`** lists what ships without a file, an icon library or a hosted font: `kind` (`icons` or `font`), `name`, `used_for`, `origin`, `licence`, `ai_generated` and, for a font, `family`.
+- **`excluded`** lists globs of tracked media that is not part of the look, each with a reason: `test_fixture`, `golden_frame`, `research_output` or `documentation_screenshot`. An exclusion may not hide a file of the media root, because that file ships.
+- **A repo without an app** has a root `design/assets.json` that says only `{ "schema_version": 1, "apps": "none", "reason": "..." }`. This repo is one.
+
+Inline SVG in components and `data:` URIs are code, and are outside this standard.
+
+**`assets init`** reads the files git tracks and the app's config files. It writes `unknown` for every fact they do not show, and never overwrites a manifest. `--framework` names the kind of app when its config files do not show it (a render package has none), and `--title` the product's name.
+
+**`assets sync`** fills `sha256` and `bytes` and changes nothing else. It exits 1 when a declared file does not exist.
+
+**`assets check`** prints one line per finding, `<file>: <rule>: <what is wrong and what to do>`. Lines that begin with `note:` never fail it: a shipped file whose name no tracked file mentions, and how many files still have facts that are not known.
+
+| rule | what is wrong |
+|---|---|
+| `missing-manifest` | the app has no `design/assets.json` |
+| `undeclared-file` | git tracks a media file with no entry |
+| `outside-folder` | a file is not in the folder of its category |
+| `missing-file` | a declared file does not exist, or git does not track it |
+| `hash-differs`, `size-differs` | a declared file changed |
+| `wrong-content` | the bytes are not what the name says, or are a Git LFS pointer |
+| `symlink` | a declared file is a link |
+| `missing-licence-file` | git does not track the licence text an entry names |
+| `in-nested-app` | the file belongs to an app root inside this one |
+| `excluded-but-ships` | an exclusion covers a file in the media root |
+| `managed-disagrees` | the other manifest and its directory do not agree |
+| `new-file-not-known` | with `--base`: a new file without a known `origin`, `licence` or `ai_generated` |
+
+A manifest that cannot be read at all (a path outside the app root, an unknown category, a missing reason, a duplicate path, a missing `identity.logo`) exits 2, in `compile` and `sync` too, with one line per problem.
+
+**In CI**, `--base <ref>` refuses a file that is new since `<ref>` while its rights are not known, so only files older than the manifest may say `unknown`. New means that neither its path nor its content was anywhere in the base's tree, so a moved file is not new and the first adoption does not fail itself. A base that cannot be resolved exits 3, never 0. CI checkouts are shallow, so the step fetches the base first. A pull request uses its base branch, a merge candidate uses `main`, and a push to the default branch has no base:
+
+```yaml
+- name: Every media file is declared
+  env:
+    PR_BASE: ${{ github.base_ref }}
+  run: |
+    base=""
+    case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+      pull_request:*) base="$PR_BASE" ;;
+      push:refs/heads/merge-candidate*) base=main ;;
+    esac
+    if [ -n "$base" ]; then
+      git fetch --no-tags --depth=1 origin "+refs/heads/$base:refs/remotes/origin/$base"
+      npx design-kit assets check --base "origin/$base"
+    else
+      npx design-kit assets check
+    fi
+```
+
+## `design/compiled.json`
+
+`compile` writes it beside the source, not in the output directory, and `compile --check` fails when it is missing or stale. It holds the whole look and the whole media list, so a reader of an app needs no other file. It has no date and no kit version, and a list whose order means nothing is sorted, so the same input gives the same bytes. The TypeScript type is `CompiledStyle`.
+
+An app without `design/assets.json` gets the file too, with `media_recorded: false`. For a repo that says `"apps": "none"`, `compile` writes no `compiled.json` and says so, and `compile --check` fails if there is one. `compile` counts excluded files with git, so a manifest with `excluded` needs a git checkout.
+
+Every key is always present. A fact that does not apply or that nobody recorded is `null`; only `origin` and `licence` keep the word `unknown`.
+
+| key | value |
+|---|---|
+| `schema_version` | `1` |
+| `generated` | a sentence for a person who opens the file |
+| `name` | the design source's own name |
+| `title` | the product's name, or `null` |
+| `framework` | the kind of app, or `null` |
+| `media_recorded` | `false` when the app has no `design/assets.json`; then the media is not known, rather than empty |
+| `look.parts` | the five parts, always in this order: `logo`, `main_colours`, `typeface`, `interface_colours`, `code_typeface` |
+| `look.main_colours` | the named colours, in the source's order; empty when nobody named any |
+| `look.typefaces` | every `type.family.*` leaf, by path |
+| `leaves` | every leaf of the source and its imports, and every value the kit needs that the source does not state, by path |
+| `media` | every media file, by path |
+| `libraries` | what ships without a file, by name |
+| `excluded` | the number of tracked media files left out, per reason |
+
+A `state` is `decided`, `in_use` (it ships and nobody decided it), `undecided` (there is no value) or `none` (the product has no such part). A part is as undecided as its least decided leaf, and a leaf that takes its value from another is as undecided as that one. `interface_colours` is every colour except a main colour that is not also a role.
+
+One entry of each list:
+
+```json
+{
+  "look": {
+    "parts": [
+      { "part": "typeface", "name": "Typeface", "state": "in_use", "values": ["Geist"], "leaves": ["type.family.sans"], "stands_in": "Geist", "reason": null }
+    ],
+    "main_colours": [
+      { "path": "color.brand.primary", "name": "Ocean", "used_for": "Buttons and links.", "state": "decided", "value": "#336699" }
+    ],
+    "typefaces": [
+      { "path": "type.family.sans", "part": "typeface", "state": "in_use", "family": "Geist", "value": "Geist, sans-serif", "files": [], "library": "Geist", "stands_in": null }
+    ]
+  },
+  "leaves": [
+    { "path": "color.role.link", "group": "color", "type": "color", "state": "undecided", "source": "undeclared", "value": null, "css": null, "stands_in": "LinkText", "reason": null }
+  ],
+  "media": [
+    {
+      "path": "public/media/brand/logo.svg", "placement": "media_root", "category": "brand", "type": "picture", "content_type": "image/svg+xml",
+      "sha256": "<64 hex digits>", "bytes": 1234, "title": "Shop logo", "used_for": "Shown at the top of every page.", "alt": "Shop", "decorative": false,
+      "origin": "created", "licence": "own", "licence_note": null, "licence_file": null, "ai_generated": false,
+      "role": "logo", "source": null, "family": null, "required_by": null, "managed_by": null
+    }
+  ],
+  "libraries": [
+    { "kind": "font", "name": "Geist", "used_for": "All text.", "origin": "vendored", "licence": "OFL-1.1", "licence_note": null, "ai_generated": false, "family": "Geist" }
+  ],
+  "excluded": [{ "reason": "test_fixture", "files": 12 }]
+}
+```
+
+- `stands_in` of a part is set for `in_use` and `undecided`, and `reason` for `none`. `values` holds the logo's path, each colour's CSS, or the family names. `leaves` is empty for the logo.
+- `files` of a typeface are the declared font files of that `family`, and `library` the declared library. With neither, the app ships no file for it.
+- `value` of a leaf has every alias resolved; `css` is its CSS spelling, or `null` for a leaf that has none (a budget, a state contract). `stands_in` is the platform keyword that shows while there is no value.
+- `placement` is `media_root`, `sources` (an original in `design/sources/`, which never ships), `framework_placed` or `managed_elsewhere`. `required_by` is set only for the third and `managed_by` only for the last. The list holds the files of all four.
 
 ## Guide, budgets and thresholds (Phase 4)
 
@@ -126,6 +326,16 @@ npm run typecheck && npm run lint && npm test
 `npm test` builds `dist/` first. The adapter tests build `@qontinui/design-tokens` at `415be45` from a clone of `$DESIGN_TOKENS_REPO` (a sibling `../qontinui-design-tokens` checkout, else GitHub) into `.dk-cache/`.
 
 ## Changelog
+
+### 0.5.0 (2027-01-01)
+
+Plan `2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it`, Phase 1. A minor bump under 0.x because **`compile --check` now fails until `design/compiled.json` is committed**: run `design-kit compile` once after the upgrade. Every output that 0.4.1 wrote is unchanged for a source that uses none of the new keys (compared byte for byte on qontinui-web, qontinui-runner and the runner's `react-ui-bridge` template).
+
+- **`design/assets.json`**, a manifest of an app's media files, and `design-kit assets init`, `sync` and `check`. The JSON Schema and the closed list of media types are in the package under `schema/`.
+- **`design/compiled.json`**, the look and the media of an app in one file, written by `compile` beside the source and compared by `compile --check`.
+- **The source `in_use(<repo>@<sha>)`**: a value that ships and that nobody decided. `identity.state` in the report and in `tokens.ts` can now be `in_use` too, and the specimen shows a banner for it.
+- **`main_colours` and `without`** in the source's `$extensions.qontinui`.
+- New exports: `checkAssets`, `initAssets`, `syncAssets`, `parseAssets`, `compileStyle`, `writeCompiled`, `compiledDrift`, `bytesMatch`, the constants `MEDIA_TYPE_TABLE`, `MEDIA_ROOTS`, `LOOK_PARTS`, `LOOK_STATES` and the closed lists of the manifest, and the types `AssetsDocument`, `CompiledStyle` and their parts.
 
 ### 0.4.1 (2026-12-22)
 
