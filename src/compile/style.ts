@@ -39,13 +39,13 @@ function mediaOf(f: AssetFile & Partial<FrameworkPlacedFile>, placement: Placeme
     decorative: f.decorative === true,
     origin: f.origin,
     licence: f.licence,
-    licence_note: f.licence_note ?? null,
+    licence_note: known(f.licence_note),
     licence_file: f.licence_file ?? null,
     ai_generated: f.ai_generated,
-    role: f.role ?? null,
-    source: f.source ?? null,
+    role: known(f.role),
+    source: known(f.source),
     family: known(f.family),
-    required_by: f.required_by ?? null,
+    required_by: known(f.required_by),
     managed_by: null,
   };
 }
@@ -54,7 +54,7 @@ function mediaOf(f: AssetFile & Partial<FrameworkPlacedFile>, placement: Placeme
 function excludedCounts(doc: AssetsManifest, at: ManifestLocation): CompiledExclusion[] {
   // Without an exclusion there is nothing to count, so an app that has none compiles outside a git checkout too.
   if (doc.excluded.length === 0) return [];
-  const { media } = scanApp(at.rootDir, [`${mediaRootOf(doc.framework, at)}/video`, `${sourcesRoot(at)}/video`]);
+  const { media } = scanApp(at.rootDir, { mediaRoot: mediaRootOf(doc.framework, at), sources: sourcesRoot(at) });
   const globs = doc.excluded.map((e) => ({ reason: e.reason, re: globToRegExp(e.glob) }));
   const hits = media.map((f) => globs.find((g) => g.re.test(f.path))?.reason);
   return EXCLUDE_REASONS.filter((r) => globs.some((g) => g.reason === r)).map((reason) => ({ reason, files: hits.filter((h) => h === reason).length }));
@@ -113,7 +113,7 @@ export function compileStyle(result: Pick<CompileResult, "source" | "leaves" | "
         used_for: known(l.used_for),
         origin: l.origin,
         licence: l.licence,
-        licence_note: l.licence_note ?? null,
+        licence_note: known(l.licence_note),
         ai_generated: l.ai_generated,
         family: known(l.family),
       }),

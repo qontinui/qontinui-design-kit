@@ -4,6 +4,7 @@
  * cannot be resolved has judged nothing.
  */
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 
 function git(root: string, args: readonly string[]): string {
   return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 * 1024 * 1024 });
@@ -17,27 +18,44 @@ const why = (e: unknown): string => {
 export interface TrackedFile {
   /** Relative to the app root, with `/`. */
   path: string;
-  symlink: boolean;
+  kind: "file" | "symlink" | "submodule";
 }
 
-/** The files git tracks at and below `root`, so build output never counts. */
-export function trackedFiles(root: string): TrackedFile[] {
-  let out: string;
+/** The top directory of the repo (or the submodule) that holds `dir`, its links resolved; null outside one. */
+export function toplevelOf(dir: string): string | null {
   try {
-    out = git(root, ["ls-files", "--stage", "-z"]);
-  } catch (e) {
-    throw new Error(`unknown(no-file-list): git cannot list the files of ${root}: ${why(e)}. The list of media files comes from git; run this inside the repo.`);
+    return fs.realpathSync(git(dir, ["rev-parse", "--show-toplevel"]).replace(/\n$/, ""));
+  } catch {
+    return null;
   }
+}
+
+const KINDS: Readonly<Record<string, TrackedFile["kind"]>> = { "120000": "symlink", "160000": "submodule" };
+
+/** What git tracks at and below `dir`. Empty when it tracks nothing there. */
+export function listTracked(dir: string): TrackedFile[] {
+  const out = git(dir, ["ls-files", "--stage", "-z"]);
   const files = new Map<string, TrackedFile>();
   for (const row of out.split("\0")) {
     // `<mode> <object> <stage>\t<path>`; an unmerged file has up to three rows.
     const tab = row.indexOf("\t");
     if (tab < 0) continue;
     const path = row.slice(tab + 1);
-    if (!files.has(path)) files.set(path, { path, symlink: row.startsWith("120000") });
+    if (!files.has(path)) files.set(path, { path, kind: KINDS[row.slice(0, 6)] ?? "file" });
   }
-  if (files.size === 0) throw new Error(`unknown(no-file-list): git tracks no file in ${root}. Add the files with \`git add\` first; a check that read nothing has judged nothing.`);
   return [...files.values()];
+}
+
+/** The files git tracks at and below `root`, so build output never counts. */
+export function trackedFiles(root: string): TrackedFile[] {
+  let files: TrackedFile[];
+  try {
+    files = listTracked(root);
+  } catch (e) {
+    throw new Error(`unknown(no-file-list): git cannot list the files of ${root}: ${why(e)}. The list of media files comes from git; run this inside the repo.`);
+  }
+  if (files.length === 0) throw new Error(`unknown(no-file-list): git tracks no file in ${root}. Add the files with \`git add\` first; a check that read nothing has judged nothing.`);
+  return files;
 }
 
 export interface BaseTree {
