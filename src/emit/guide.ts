@@ -5,6 +5,7 @@
  * the palette, a radius on the scale, a heading size from the declared scale,
  * and one rule per component that its state matrix is declared.
  */
+import type { MainColour } from "../assets/compiled-types.js";
 import type { Entry } from "../compile/model.js";
 import { SourceError } from "../source/schema.js";
 import { COMPONENTS, type KitEntry } from "../kit/registry.js";
@@ -41,8 +42,8 @@ export interface DesignTokens {
 
 /** What the source says about the look beyond its tokens. ui-bridge reads past it; a person and a design tool do not. */
 export interface GuideLook {
-  /** The main colours, in the source's order. */
-  main_colours: { path: string; name: string; used_for: string; value: string | null }[];
+  /** The main colours, in the source's order, each with the state `design/compiled.json` gives it. */
+  main_colours: MainColour[];
   /** The paths of the values that ship and nobody decided. */
   in_use: string[];
 }

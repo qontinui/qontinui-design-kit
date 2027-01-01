@@ -64,6 +64,16 @@ export function checkLook(source: Pick<DesignSource, "mainColours" | "without">,
   return problems;
 }
 
+/**
+ * What a leaf's own source says of it. An `authored` leaf without a ref is a
+ * draft nobody was told of (the report's `unverified_provenance`): it ships,
+ * and nobody decided it.
+ */
+function ownState({ kind, arg }: Leaf["source"]): LookState {
+  if (kind === "undeclared") return "undecided";
+  return kind === "in_use" || (kind === "authored" && arg === null) ? "in_use" : "decided";
+}
+
 const RANK: Readonly<Record<LookState, number>> = { none: 0, decided: 1, in_use: 2, undecided: 3 };
 const least = (states: readonly LookState[]): LookState => states.reduce<LookState>((a, b) => (RANK[b] > RANK[a] ? b : a), "none");
 
@@ -90,8 +100,7 @@ function leafStates(leaves: readonly Leaf[]): (path: string) => LookState {
     const leaf = byLeaf.get(path);
     // An alias to nothing, or a cycle, is refused before this runs in every group that emits a value.
     if (!leaf || trail.includes(path)) return "undecided";
-    const own: LookState = leaf.source.kind === "undeclared" ? "undecided" : leaf.source.kind === "in_use" ? "in_use" : "decided";
-    const state = least([own, ...aliasesIn(leaf.value).map((p) => stateOf(p, [...trail, path]))]);
+    const state = least([ownState(leaf.source), ...aliasesIn(leaf.value).map((p) => stateOf(p, [...trail, path]))]);
     known.set(path, state);
     return state;
   };
@@ -106,11 +115,15 @@ export function firstFamily(stack: string): string {
 
 export const sameFamily = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export interface LookInput {
+/** What the state of a leaf is read from. */
+export interface LeafInput {
   source: Pick<DesignSource, "mainColours" | "without">;
   leaves: readonly Leaf[];
   entries: readonly Entry[];
   undeclared: readonly UndeclaredEntry[];
+}
+
+export interface LookInput extends LeafInput {
   /** `identity` of the manifest; null when the app has none. */
   identity: LogoIdentity | null;
   media: readonly CompiledMedia[];
@@ -132,7 +145,7 @@ function followed(leaf: Leaf, byLeaf: ReadonlyMap<string, Leaf>): unknown {
 }
 
 /** Every leaf, and every value the kit needs that the source does not state, with its state. */
-function compiledLeaves(input: LookInput): CompiledLeaf[] {
+function compiledLeaves(input: LeafInput): CompiledLeaf[] {
   const { source, leaves, entries, undeclared } = input;
   const main = new Set((source.mainColours ?? []).map((c) => c.path));
   const byEntry = new Map(entries.map((e) => [e.path, e]));
@@ -178,6 +191,18 @@ function compiledLeaves(input: LookInput): CompiledLeaf[] {
   }
   return out.sort(byPath);
 }
+
+/** The source's main colours in its order, each with its value and its resolved state. */
+function mainColoursIn(source: LookInput["source"], leaves: readonly CompiledLeaf[]): MainColour[] {
+  const byLeaf = new Map(leaves.map((l) => [l.path, l]));
+  return (source.mainColours ?? []).map((c): MainColour => {
+    const l = byLeaf.get(c.path) as CompiledLeaf;
+    return { path: c.path, name: c.name, used_for: c.used_for, state: l.state, value: l.css };
+  });
+}
+
+/** The same for the report and the style guide, so that all three files say the same of a colour. */
+export const mainColoursOf = (input: LeafInput): MainColour[] => mainColoursIn(input.source, compiledLeaves(input));
 
 /** What shows in place of an undecided part, in the words a reader of the Overview gets. */
 function standsIn(part: LookPartId, state: LookState, leaves: readonly CompiledLeaf[], interfaceHasValues: boolean): string | null {
@@ -239,11 +264,6 @@ export function lookOf(input: LookInput): Pick<CompiledStyle, "look" | "leaves">
     };
   });
 
-  const mainColours = (input.source.mainColours ?? []).map((c): MainColour => {
-    const l = byLeaf.get(c.path) as CompiledLeaf;
-    return { path: c.path, name: c.name, used_for: c.used_for, state: l.state, value: l.css };
-  });
-
   const typefaces = leaves
     .filter((l) => isFamily(l.path) && l.state !== "none")
     .map((l): Typeface => {
@@ -262,5 +282,5 @@ export function lookOf(input: LookInput): Pick<CompiledStyle, "look" | "leaves">
       };
     });
 
-  return { look: { parts, main_colours: mainColours, typefaces }, leaves };
+  return { look: { parts, main_colours: mainColoursIn(input.source, leaves), typefaces }, leaves };
 }
