@@ -171,7 +171,7 @@ The hash is of the file's bytes, and git may change the line endings of a text f
 
 A manifest that cannot be read at all (a path outside the app root, an unknown category, a missing reason, a duplicate path, a missing `identity.logo`) exits 2, in `compile` and `sync` too, with one line per problem.
 
-A tracked file that is not on disk exits 3, unless git lists it as deleted. A sparse checkout leaves files out, and an undeclared picture among them would otherwise pass. The same holds for `init`, and for `compile` when the manifest has `excluded`.
+A tracked file that cannot be read exits 3, unless it was deleted. A sparse checkout leaves files out, and an undeclared picture among them would otherwise pass. The same holds for `init`, and for `compile` when the manifest has `excluded`.
 
 **In CI**, `--base <ref>` refuses a file that is new since `<ref>` while its rights are not known, so only files older than the manifest may say `unknown`. New means that neither its path nor its content was anywhere in the base's tree, so a moved file is not new and the first adoption does not fail itself.
 

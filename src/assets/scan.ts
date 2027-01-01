@@ -79,10 +79,11 @@ export function scanApp(rootDir: string, folders: ScanFolders): AppFiles {
     const st = onDisk(abs);
     if (st === null) missing.push(f.path);
     if (!(st?.isFile() || st?.isSymbolicLink())) continue;
-    // A file that became a link is a link. A link that is a plain file on disk was written as text (core.symlinks=false), and leads nowhere.
+    // A file that became a link is a link. A link that is a plain file on disk was written as text (core.symlinks=false): the text is its target.
     const kind = st.isSymbolicLink() ? "symlink" : f.kind;
-    const to = kind === "file" ? "file" : st.isSymbolicLink() ? leadsTo(abs) : "nothing";
-    const counts = to !== "directory" && isMedia(f.path, abs);
+    const at = kind === "symlink" && st.isFile() ? path.resolve(path.dirname(abs), fs.readFileSync(abs, "utf8")) : abs;
+    const to = kind === "file" ? "file" : leadsTo(at);
+    const counts = to !== "directory" && isMedia(f.path, at);
     if (to === "directory" || (to === "nothing" && !counts)) {
       links.push({ path: f.path, kind: "symlink", resolves: to === "directory" });
       continue;
