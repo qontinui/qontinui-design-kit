@@ -1,4 +1,4 @@
-import type { Entry } from "../compile/model.js";
+import type { Entry, IdentityState } from "../compile/model.js";
 import { GENERATED_HEADER, varName } from "./names.js";
 
 type Tree = { [k: string]: Tree | string };
@@ -21,7 +21,7 @@ function nest(entries: Entry[], pick: (e: Entry) => string): Tree {
 }
 
 /** `tokens.ts`: typed constants. `tokens` holds values, `vars` the `var(--dk-*)` reads, `identity` D3's state. */
-export function emitTokensTs(entries: Entry[], identity: "declared" | "undeclared", undeclared: string[]): string {
+export function emitTokensTs(entries: Entry[], identity: IdentityState, undeclared: string[]): string {
   // `tokens` holds values (every alias resolved); `vars` the reads that follow a runtime change.
   const tokens = nest(entries, (e) => e.resolvedCss);
   const vars = nest(entries, (e) => `var(${varName(e.path)})`);

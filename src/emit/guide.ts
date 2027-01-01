@@ -39,11 +39,21 @@ export interface DesignTokens {
   breakpoints: Record<string, number>;
 }
 
+/** What the source says about the look beyond its tokens. ui-bridge reads past it; a person and a design tool do not. */
+export interface GuideLook {
+  /** The main colours, in the source's order. */
+  main_colours: { path: string; name: string; used_for: string; value: string | null }[];
+  /** The paths of the values that ship and nobody decided. */
+  in_use: string[];
+}
+
 export interface StyleGuideConfig {
   version: string;
   name: string;
   description: string;
   tokens: DesignTokens;
+  /** Absent when the source names no main colour and records no value as in use. */
+  look?: GuideLook;
   rules: StyleRule[];
 }
 
@@ -170,7 +180,16 @@ function rootClass(e: KitEntry): string {
   return root.selector;
 }
 
-export function buildGuide(name: string, entries: Entry[], kit: readonly KitEntry[] = COMPONENTS): StyleGuideConfig {
+/** The guide's `look`, its colours in the guide's own computed spelling; undefined when there is nothing to say. */
+export function guideLook(mainColours: GuideLook["main_colours"] | null, inUse: readonly { path: string }[]): GuideLook | undefined {
+  if (mainColours === null && inUse.length === 0) return undefined;
+  return {
+    main_colours: (mainColours ?? []).map((c) => ({ ...c, value: c.value === null ? null : canonical(c.value) })),
+    in_use: inUse.map((l) => l.path),
+  };
+}
+
+export function buildGuide(name: string, entries: Entry[], kit: readonly KitEntry[] = COMPONENTS, look?: GuideLook): StyleGuideConfig {
   const tokens = tokensOf(entries);
   const rules: StyleRule[] = [];
   const rule = (r: Omit<StyleRule, "severity">): void => {
@@ -239,9 +258,9 @@ export function buildGuide(name: string, entries: Entry[], kit: readonly KitEntr
     });
   }
 
-  return { version: GUIDE_VERSION, name, description: GENERATED_HEADER, tokens, rules };
+  return { version: GUIDE_VERSION, name, description: GENERATED_HEADER, tokens, ...(look ? { look } : {}), rules };
 }
 
-export function emitGuide(name: string, entries: Entry[]): string {
-  return JSON.stringify(buildGuide(name, entries), null, 2) + "\n";
+export function emitGuide(name: string, entries: Entry[], look?: GuideLook): string {
+  return JSON.stringify(buildGuide(name, entries, COMPONENTS, look), null, 2) + "\n";
 }

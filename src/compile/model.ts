@@ -1,5 +1,8 @@
 import type { GroupName, ValueType } from "../source/schema.js";
 
+/** Whether the product's own look is decided: see `CompileReport.identity`. */
+export type IdentityState = "declared" | "in_use" | "undeclared";
+
 /** One value-bearing entry the emitters write. */
 export interface Entry {
   path: string;

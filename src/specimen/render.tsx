@@ -1,6 +1,6 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Entry } from "../compile/model.js";
+import type { Entry, IdentityState } from "../compile/model.js";
 import { varName } from "../emit/names.js";
 import { AppShell, type AppShellSection } from "../kit/app-shell.js";
 import { RecordListPage } from "../kit/record-list-page.js";
@@ -13,8 +13,8 @@ export interface SpecimenInput {
   tokensCss: string;
   /** The compiled entries, for the design-system board. */
   entries: Entry[];
-  /** `declared` unless an identity role rendered as a platform keyword (plan D3). */
-  identity: "declared" | "undeclared";
+  /** `declared` unless an identity role rendered as a platform keyword (plan D3), or ships undecided (`in_use`). */
+  identity: IdentityState;
   /** Override the kit stylesheet (the seeded-violation tests remove a rule from a copy). */
   kitCss?: string;
 }
@@ -169,15 +169,26 @@ function Matrix({ cells }: { cells: Cell[] }): React.ReactElement {
   );
 }
 
+/**
+ * What the page says above the board when the identity is not decided. One slot
+ * holds it, whatever it says: React numbers its generated ids by position, so a
+ * second slot here would change every committed specimen.
+ */
+const IDENTITY_BANNER: Readonly<Partial<Record<IdentityState, string>>> = {
+  undeclared: "Identity undeclared: colours and typeface render as the platform's own system values until the owner declares them.",
+  in_use: "Identity in use, not decided: these colours and typefaces ship today, and nobody has decided them.",
+};
+
 /** The specimen: one cell per (component, variant, state), a design-system board and the two patterns. Static HTML, no script. */
 export function generateSpecimen(input: SpecimenInput): string {
   const cells = cellsOf(COMPONENTS);
+  const banner = IDENTITY_BANNER[input.identity];
   const body = renderToStaticMarkup(
     <main className="sp-page">
       <h1>design-kit specimen</h1>
-      {input.identity === "undeclared" ? (
+      {banner !== undefined ? (
         <p className="sp-banner" id="identity-banner">
-          Identity undeclared: colours and typeface render as the platform&apos;s own system values until the owner declares them.
+          {banner}
         </p>
       ) : null}
       <Board entries={input.entries} />

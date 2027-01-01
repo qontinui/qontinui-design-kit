@@ -3,7 +3,7 @@
  *
  * - `declared`  the owner or the tenant's visual system states the value
  *               (source `declared` or `resolved(...)`);
- * - `draft`     an agent-authored or derived value (advisory);
+ * - `draft`     an agent-authored or derived value, or one that is only in use (advisory);
  * - `shown`     a draft whose exact `check_version` has a record in
  *               `design/threshold-evidence.json` showing the check failing on
  *               an injected violation. A value change changes `check_version`,
@@ -42,7 +42,7 @@ export function checkVersion(check: string, value: unknown): string {
   return createHash("sha256").update(`${check}\n${JSON.stringify(value)}`).digest("hex").slice(0, 16);
 }
 
-/** `declared` and `resolved` leaves are declarations; `authored` and `derived` are drafts. */
+/** `declared` and `resolved` leaves are declarations; `authored` and `derived` are drafts, and so is `in_use`, which nobody decided. */
 export function sourceOf(kind: SourceKind): ThresholdSource {
   if (kind === "declared" || kind === "resolved") return "declared";
   if (kind === "undeclared") return "undeclared";

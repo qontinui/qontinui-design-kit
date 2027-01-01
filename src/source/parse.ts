@@ -3,8 +3,10 @@ import {
   GROUPS,
   IDENTITY_CLAUSE,
   IMPORT_GROUPS,
+  MAX_MAIN_COLOURS,
   SourceError,
   VALUE_TYPES,
+  WITHOUT_PARTS,
   isIdentityPath,
   type DeriveSpec,
   type DesignSource,
@@ -12,8 +14,10 @@ import {
   type ImportGroup,
   type ImportSpec,
   type Leaf,
+  type MainColourSpec,
   type Source,
   type ValueType,
+  type WithoutPart,
 } from "./schema.js";
 import { boundOf } from "../threshold/stage.js";
 import { parseBudgetKey, parseViewport, type Viewport } from "./budget-key.js";
@@ -23,9 +27,12 @@ type Json = Record<string, unknown>;
 
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 
-const SOURCE_RE = /^(?:(declared|undeclared)|(resolved|authored|derived)(?:\(([^()]*)\))?)$/;
+const SOURCE_RE = /^(?:(declared|undeclared)|(resolved|authored|derived|in_use)(?:\(([^()]*)\))?)$/;
 
-/** Parse a leaf's `source` string. Returns null when it is not one of the five arms. */
+/** Where an `in_use` value was read: a repo (`name` or `owner/name`) at a commit. */
+const IN_USE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)?@[0-9a-f]{7,40}$/;
+
+/** Parse a leaf's `source` string. Returns null when it is not one of the six arms. */
 export function parseSourceString(s: unknown): Source | null {
   if (typeof s !== "string") return null;
   const m = SOURCE_RE.exec(s.trim());
@@ -64,6 +71,61 @@ function parseImports(raw: unknown, problems: string[]): ImportSpec[] {
       problems.push(`import entries are a package name or { package, ref?, groups? }`);
     }
   }
+  return out;
+}
+
+const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
+
+/**
+ * `$extensions.qontinui.main_colours`: one to six `{ path, name, used_for }`, in
+ * the order a page shows them. Whether each path names a colour of the source is
+ * checked after the imports are merged (`checkLook` in `compile/look.ts`).
+ */
+function parseMainColours(raw: unknown, problems: string[]): MainColourSpec[] | null {
+  if (raw === undefined) return null;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_MAIN_COLOURS) {
+    problems.push(`main_colours must be a list of 1 to ${MAX_MAIN_COLOURS} entries; leave it out when nobody has named the main colours`);
+    return null;
+  }
+  const out: MainColourSpec[] = [];
+  raw.forEach((entry: unknown, i) => {
+    const at = `main_colours[${i}]`;
+    if (!isObject(entry)) {
+      problems.push(`${at}: an entry is { path, name, used_for }`);
+      return;
+    }
+    const [path, name, usedFor] = [text(entry["path"]), text(entry["name"]), text(entry["used_for"])];
+    if (path === null || !path.startsWith("color.")) problems.push(`${at}: path must be the path of a colour, for example "color.brand.primary"`);
+    if (name === null) problems.push(`${at}${path ? ` (${path})` : ""}: has no name; write what people call the colour`);
+    if (usedFor === null) problems.push(`${at}${path ? ` (${path})` : ""}: has no used_for; write in one sentence where the colour is used`);
+    for (const k of Object.keys(entry)) {
+      if (!["path", "name", "used_for"].includes(k)) problems.push(`${at}: unknown key ${JSON.stringify(k)}; an entry is { path, name, used_for }`);
+    }
+    if (path !== null && out.some((e) => e.path === path)) problems.push(`${at}: ${path} is listed twice`);
+    if (path !== null && name !== null && usedFor !== null) out.push({ path, name, used_for: usedFor });
+  });
+  return out;
+}
+
+/** `$extensions.qontinui.without`: the parts of a look this product does not have, each with the reason. */
+function parseWithout(raw: unknown, hasMainColours: boolean, problems: string[]): Partial<Record<WithoutPart, string>> {
+  if (raw === undefined) return {};
+  if (!isObject(raw)) {
+    problems.push(`without must be an object of part to reason, for example { "code_typeface": "The product shows no code." }`);
+    return {};
+  }
+  const out: Partial<Record<WithoutPart, string>> = {};
+  for (const [part, why] of Object.entries(raw)) {
+    if (!(WITHOUT_PARTS as readonly string[]).includes(part)) {
+      const hint = part === "logo" ? " (a product without a logo says so in design/assets.json, identity.logo)" : "";
+      problems.push(`without.${part}: unknown part; the parts are ${WITHOUT_PARTS.join(", ")}${hint}`);
+      continue;
+    }
+    const reason = text(why);
+    if (reason === null) problems.push(`without.${part}: needs the reason, in one sentence`);
+    else out[part as WithoutPart] = reason;
+  }
+  if (out.main_colours !== undefined && hasMainColours) problems.push(`without.main_colours: the source also lists main_colours; keep one of the two`);
   return out;
 }
 
@@ -135,7 +197,7 @@ function walk(
     const source = parseSourceString(ext?.["source"]);
     if (!source) {
       const what = ext?.["source"] === undefined ? "has no source" : `has an invalid source ${JSON.stringify(ext["source"])}`;
-      problems.push(`leaf ${dotted}: ${what}; use declared | authored(...) | derived(...) | undeclared (resolved comes from an import)`);
+      problems.push(`leaf ${dotted}: ${what}; use declared | authored(...) | derived(...) | in_use(<repo>@<sha>) | undeclared (resolved comes from an import)`);
       continue;
     }
     const type = (typeof child["$type"] === "string" ? child["$type"] : groupType) as ValueType | null;
@@ -160,6 +222,12 @@ function walk(
       case "declared":
       case "authored":
         if (!hasValue) problems.push(`leaf ${dotted}: ${source.kind} leaf has no $value`);
+        break;
+      case "in_use":
+        if (!hasValue) problems.push(`leaf ${dotted}: in_use leaf has no $value; it records the value that ships`);
+        if (source.arg === null || !IN_USE_RE.test(source.arg)) {
+          problems.push(`leaf ${dotted}: in_use must say where the value ships, as in_use(<repo>@<sha>) with a commit of 7 to 40 hex digits`);
+        }
         break;
       case "derived":
         if (hasValue) problems.push(`leaf ${dotted}: a derived leaf states its rule, not a $value`);
@@ -188,7 +256,7 @@ function walk(
       problems.push(
         `leaf ${dotted}: refused. It is an identity value (a hue or chroma anchor, a type family or an imagery style) and cannot be authored(...). ` +
           `Identity values are declared by the owner or resolved from the tenant's package, never agent-authored [policy: ${IDENTITY_CLAUSE}]. ` +
-          `Leave it undeclared, declare it, or import it.`,
+          `Leave it undeclared, declare it, import it, or record what already ships as in_use(<repo>@<sha>).`,
       );
     }
     if (hasValue && type === null && aliasTarget(value) === null) problems.push(`leaf ${dotted}: a $value needs a $type (set it on the leaf or an enclosing group)`);
@@ -259,6 +327,9 @@ export function parseSource(raw: unknown): DesignSource {
   const name = typeof qExt["name"] === "string" ? qExt["name"] : "design";
   const imports = parseImports(qExt["import"], problems);
 
+  const mainColours = parseMainColours(qExt["main_colours"], problems);
+  const without = parseWithout(qExt["without"], qExt["main_colours"] !== undefined, problems);
+
   const pairs: [string, string][] = [];
   const craft = isObject(qExt["craft"]) ? qExt["craft"] : {};
   if (craft["contrastPairs"] !== undefined) {
@@ -293,5 +364,5 @@ export function parseSource(raw: unknown): DesignSource {
   checkBudgetOverrides(leaves, problems);
 
   if (problems.length > 0) throw new SourceError(problems);
-  return { name, imports, craft: { contrastPairs: pairs }, leaves };
+  return { name, imports, craft: { contrastPairs: pairs }, mainColours, without, leaves };
 }

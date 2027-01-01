@@ -1,6 +1,6 @@
 import { BANDS } from "../craft/arithmetic.js";
 import { ANY, BUDGET_REGISTERS, isRoleId, parseBudgetKey, type BudgetRegister, type Viewport } from "../source/budget-key.js";
-import type { Leaf } from "../source/schema.js";
+import { sourceSpelling, type Leaf } from "../source/schema.js";
 import { boundOf, checkVersion, sourceOf, stageOf, type Bound, type Evidence, type Stage, type ThresholdSource } from "../threshold/stage.js";
 import { GENERATED_HEADER } from "./names.js";
 
@@ -43,10 +43,6 @@ export const UNDECLARED_IMAGERY_THRESHOLDS = [
   "imagery.threshold.image_palette_within.max_delta_e",
 ] as const;
 
-function spelling(l: Leaf): string {
-  return l.source.arg === null ? l.source.kind : `${l.source.kind}(${l.source.arg})`;
-}
-
 function entryFor(l: Leaf, ev: Evidence): ThresholdEntry {
   const source = sourceOf(l.source.kind);
   const undeclared = source === "undeclared";
@@ -61,7 +57,7 @@ function entryFor(l: Leaf, ev: Evidence): ThresholdEntry {
     value,
     bound: boundOf(l.path, l.bound),
     source,
-    source_detail: spelling(l),
+    source_detail: sourceSpelling(l.source),
     check_version: version,
     stage: stageOf(source, version ?? "", ev),
     ...keyOf(l.path),
