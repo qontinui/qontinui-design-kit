@@ -151,6 +151,15 @@ test("an animation is media inside a video folder, and nowhere else", async () =
   });
 });
 
+test("a tracked file deleted from disk is on its way out: it needs no entry", async () => {
+  await withApp({ files: { [A]: null, "src/old.png": null }, assets: good().assets }, async (app) => {
+    fs.rmSync(path.join(app.dir, "src/old.png"));
+    const r = await app.run("assets", "check");
+    assert.equal(r.code, 0, r.text);
+    assert.match(r.text, /: 1 media file, 0 findings/);
+  });
+});
+
 test("build output is never counted: the list comes from git", async () => {
   await withApp({ ...good(), files: { [A]: null, ".gitignore": "dist/\n" } }, async (app) => {
     app.write("dist/a.png");
