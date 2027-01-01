@@ -136,21 +136,21 @@ export function initAssets(opts: InitOptions): InitResult {
   if (fs.existsSync(abs)) {
     throw new ManifestError([{ file, rule: "already-there", message: "this app has a media manifest. Edit it, then run `design-kit assets sync`; init never overwrites one." }]);
   }
-  // A first read without the video folders, which depend on the framework, which depends on the files.
-  const first = scanApp(rootDir, []);
+  // A first read without the media root, which depends on the framework, which depends on the files.
+  const sources = sourcesRoot(opts);
+  const first = scanApp(rootDir, { mediaRoot: null, sources });
   const framework = opts.framework ?? detectFramework(rootDir, first.files);
   if (framework === null) {
     throw new ManifestError([{ file, rule: "no-framework", message: "cannot tell what kind of app this is from its config files. Name it with --framework (next, vite, expo, docusaurus, static, browser-extension, tauri-html or render-package)." }]);
   }
-  const mediaRoot = mediaRootOf(framework, opts);
-  const { files, media } = scanApp(rootDir, [`${mediaRoot}/video`, `${sourcesRoot(opts)}/video`]);
+  const { files, media } = scanApp(rootDir, { mediaRoot: mediaRootOf(framework, opts), sources });
 
   const excluded = exclusions(media);
   const isExcluded = (p: string): boolean => excluded.some((e) => globToRegExp(e.glob).test(p));
   const managed = files
     .filter((f) => f.path.endsWith("/studio-manifest.json") && !isExcluded(f.path) && readJson(rootDir, f.path)?.["generated_by"] === "qontinui-studio")
     .map((f): ManagedDirectory => ({ directory: path.posix.dirname(f.path), manifest: f.path, format: "qontinui-studio" }));
-  const own = media.filter((f) => !f.symlink && !isExcluded(f.path) && !managed.some((m) => f.path.startsWith(m.directory + "/")));
+  const own = media.filter((f) => f.kind === "file" && !isExcluded(f.path) && !managed.some((m) => f.path.startsWith(m.directory + "/")));
   const placedBy = frameworkPlaced(rootDir, framework, own, files);
 
   const entry = (p: string): Record<string, unknown> => {

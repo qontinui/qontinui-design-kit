@@ -19,6 +19,7 @@ import {
   LICENCE_WORDS,
   MANAGED_FORMATS,
   ORIGINS,
+  UNKNOWN,
   type AssetFile,
   type AssetsDocument,
   type Exclusion,
@@ -147,7 +148,7 @@ class Reader {
       this.add("bad-licence", `${at} has the licence ${JSON.stringify(licence)}, which is not an SPDX id. Use own, commercial (with a licence_note), unknown, or an id from https://spdx.org/licenses such as OFL-1.1.`);
     }
     const note = this.optionalText(o, "licence_note", at);
-    if (licence === "commercial" && note === undefined) this.add("missing-licence-note", `${at} has a commercial licence and no licence_note. Write in one sentence what was licensed and from whom.`);
+    if (licence === "commercial" && (note === undefined || note === UNKNOWN)) this.add("missing-licence-note", `${at} has a commercial licence and no licence_note. Write in one sentence what was licensed and from whom.`);
     const ai = o["ai_generated"];
     if (ai === undefined) this.add("missing-field", `${at} has no ai_generated. Write true, false, or null when it is not known.`);
     else if (typeof ai !== "boolean" && ai !== null) this.add("bad-value", `${at} has the ai_generated ${JSON.stringify(ai)}. Write true, false, or null when it is not known.`);

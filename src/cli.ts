@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compileSource, driftedOutputs, writeOutputs } from "./compile/compile.js";
-import { ManifestError, formatFinding } from "./assets/findings.js";
+import { ManifestError, formatFinding, oneLine } from "./assets/findings.js";
 import type { ManifestLocation } from "./assets/manifest.js";
 import { FRAMEWORKS, type Framework } from "./assets/types.js";
 import { compiledDrift, compileStyle, writeCompiled } from "./compile/style.js";
@@ -468,7 +468,7 @@ async function assetsCommand(args: Args, out: Out): Promise<number> {
     return 0;
   }
   for (const f of r.findings) out(formatFinding(f));
-  for (const n of r.notes) out(`note: ${n}`);
+  for (const n of r.notes) out(oneLine(`note: ${n}`));
   out(`design-kit assets check: ${plural(r.media, "media file")}, ${plural(r.findings.length, "finding")}${args.base ? ` (new files judged against ${args.base})` : ""}`);
   return r.findings.length > 0 ? 1 : 0;
 }

@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { bytesFor, entry, findingsOf, git, manifest, sha, withApp } from "./app.js";
 
@@ -83,11 +84,20 @@ const FAILING = [
   ["a shipped file outside its category folder", { files: { "public/media/icons/a.png": null }, assets: manifest({ files: [entry("public/media/icons/a.png", "images")] }) }, ["public/media/icons/a.png outside-folder"], "its category is images, and it is not in public/media/images/"],
   ["a declared file that is missing", { files: {}, assets: good().assets }, [`${A} missing-file`], "declares it, and it does not exist"],
   ["a declared file git does not track", { ...good(), after: (app) => git(app.repo, "rm", "-q", "--cached", A) }, [`${A} missing-file`], "git does not track it"],
+  ["a declared file deleted from disk and still tracked", { ...good(), after: (app) => fs.rmSync(path.join(app.dir, A)) }, [`${A} missing-file`], "declares it, and it does not exist"],
+  ["a declared path that is a directory", { files: { [`${A}/x.txt`]: "x" }, assets: good().assets }, [`${A} missing-file`], "it is a directory"],
+  ["a media file whose extension is in capitals", { files: { "src/LOGO.PNG": null, "src/Photo.Jpeg": null } }, ["src/LOGO.PNG undeclared-file", "src/Photo.Jpeg undeclared-file"], "has no entry for this picture"],
+  ["a media file with a space in its name", { files: { "src/my logo: new.png": null } }, ["src/my logo: new.png undeclared-file"], "has no entry for this picture"],
+  ["a file name with a line break, in one line", { files: { "src/a\nb.png": null } }, ["src/a\\x0ab.png undeclared-file"], "has no entry for this picture"],
   ["a hash that differs", { ...good(), after: (app) => app.write(A, bytesFor(A, "another picture")) }, [`${A} hash-differs`], "its content changed since"],
   ["a size that differs", { files: { [A]: null }, assets: manifest({ files: [entry(A, "images", { bytes: 1 })] }) }, [`${A} size-differs`], "says 1. Run `design-kit assets sync`"],
   ["content that is not what the name says", { files: { [A]: "SECRET=1\n" }, assets: manifest({ files: [entry(A, "images", { sha256: sha(Buffer.from("SECRET=1\n")), bytes: 9 })] }) }, [`${A} wrong-content`], "its content is not what its name says"],
   ["a Git LFS pointer", { files: { [A]: "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1\n" }, assets: good().assets }, [`${A} wrong-content`], "Git LFS pointer"],
   ["a link in place of a file", { ...good(), after: (app) => (fs.rmSync(path.join(app.dir, A)), fs.symlinkSync("../../../../secret", path.join(app.dir, A)), app.add(), app.write("../secret", "x")) }, [`${A} symlink`], "it is a link, not a file"],
+  ["a link that leads nowhere in place of a file", { assets: good().assets, after: (app) => (link(app, A, "gone.png"), app.add()) }, [`${A} symlink`], "it is a link, not a file"],
+  ["a licence text that is a link out of the repo", { files: { [A]: null }, assets: manifest({ files: [entry(A, "images", { licence_file: "public/media/LICENCE" })] }), after: (app) => (link(app, "public/media/LICENCE", "/etc/passwd"), app.add()) }, [`${A} missing-licence-file`], "which is a link"],
+  ["a licence text that is a link inside the app", { files: { [A]: null, "LICENCE": "own\n" }, assets: manifest({ files: [entry(A, "images", { licence_file: "public/media/LICENCE" })] }), after: (app) => (link(app, "public/media/LICENCE", "../../LICENCE"), app.add()) }, [`${A} missing-licence-file`], "which is a link"],
+  ["a licence text git does not track", { files: { [A]: null }, assets: manifest({ files: [entry(A, "images", { licence_file: "LICENCE" })] }), after: (app) => app.write("LICENCE", "own\n") }, [`${A} missing-licence-file`], "git does not track"],
   ["a licence text that is not there", { files: { [A]: null }, assets: manifest({ files: [entry(A, "images", { licence_file: "public/media/images/LICENCE.txt" })] }) }, [`${A} missing-licence-file`], "names the licence text"],
   ["an exclusion that hides a shipped file", { files: { [A]: null }, assets: manifest({ excluded: [{ glob: "public/**", reason: "test_fixture" }] }) }, [`${A} excluded-but-ships`], "everything in public/media/ ships"],
   ["another manifest's hash that differs", managedApp({ "public/image-slots/hero.webp": bytesFor("x.webp", "changed") }), ["public/image-slots/hero.webp managed-disagrees"], "differs from the sha256"],
@@ -95,10 +105,23 @@ const FAILING = [
   ["a file in another manifest's directory that it does not name", managedApp({ "public/image-slots/stray.png": null }), ["public/image-slots/stray.png managed-disagrees"], "does not name this file"],
   ["another manifest that names a path outside its directory", managedApp({ [STUDIO]: studio({ "home.hero": slot("hero.webp"), x: { ...slot("../../.env.png"), sha256: { webp: "0".repeat(64) } } }) }), [`${STUDIO} managed-disagrees`], "not the plain name of a media file"],
   ["a file another manifest names and git does not track", { ...managedApp(), after: (app) => git(app.repo, "rm", "-q", "--cached", "public/image-slots/hero.webp") }, ["public/image-slots/hero.webp managed-disagrees"], "git does not track it"],
-  ["a link in another manifest's directory", { ...managedApp(), after: (app) => (fs.renameSync(path.join(app.dir, "public/image-slots/hero.webp"), path.join(app.dir, "hero")), fs.symlinkSync("../../hero", path.join(app.dir, "public/image-slots/hero.webp")), app.add()) }, ["public/image-slots/hero.webp managed-disagrees"], "it is a link, not a file"],
+  ["a link in another manifest's directory", { ...managedApp(), after: (app) => (fs.renameSync(path.join(app.dir, "public/image-slots/hero.webp"), path.join(app.dir, "hero")), fs.symlinkSync("../../hero", path.join(app.dir, "public/image-slots/hero.webp")), app.add()) }, ["public/image-slots/hero.webp managed-disagrees"], "it is a link, or lies behind one"],
+  ["another manifest that names a file twice", managedApp({ [STUDIO]: studio({ "home.hero": slot("hero.webp"), "home.copy": slot("hero.webp") }) }), ["public/image-slots/hero.webp managed-disagrees"], "names this file twice"],
+  ["another manifest without a file's sha256", managedApp({ [STUDIO]: studio({ "home.hero": { ...slot("hero.webp"), sha256: {} } }) }), ["public/image-slots/hero.webp managed-disagrees"], "has no sha256 for it"],
+  ["another manifest's file with the wrong content", managedApp({ "public/image-slots/hero.webp": "SECRET=1\n", [STUDIO]: studio({ "home.hero": slot("hero.webp", Buffer.from("SECRET=1\n")) }) }), ["public/image-slots/hero.webp managed-disagrees"], "its content is not what its name says"],
+  ["another manifest that is a link", { ...managedApp(), after: (app) => (fs.renameSync(path.join(app.dir, STUDIO), path.join(app.dir, "real.json")), link(app, STUDIO, "../../real.json"), app.add()) }, [`${STUDIO} managed-disagrees`, "public/image-slots/hero.webp managed-disagrees"], "is a link, or lies behind one"],
+  ["another manifest git does not track", { ...managedApp(), after: (app) => git(app.repo, "rm", "-q", "--cached", STUDIO) }, [`${STUDIO} managed-disagrees`], "git does not track it"],
   ["another manifest of an unknown writer", managedApp({ [STUDIO]: { slots: {} } }), [`${STUDIO} managed-disagrees`, "public/image-slots/hero.webp managed-disagrees"], "is not a qontinui-studio manifest"],
   ["another manifest that is gone", { ...managedApp(), after: (app) => git(app.repo, "rm", "-q", STUDIO) }, [`${STUDIO} managed-disagrees`, "public/image-slots/hero.webp managed-disagrees"], "cannot be read"],
 ];
+
+/** Put a link at `rel`, and the directories above it. */
+function link(app, rel, target) {
+  const abs = path.join(app.dir, rel);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.rmSync(abs, { force: true });
+  fs.symlinkSync(target, abs);
+}
 
 for (const [what, app, expected, words] of FAILING) {
   test(`check fails on ${what}`, async () => {
@@ -150,7 +173,149 @@ test("a tree git cannot list is UNKNOWN, never clean", async () => {
   });
 });
 
+test("what a linked manifest holds is never printed", async () => {
+  await withApp({ ...managedApp(), outside: {} }, async (app) => {
+    app.write("secret.txt", "TOPSECRET=1\n");
+    link(app, STUDIO, "../../secret.txt");
+    app.add();
+    const r = await app.run("assets", "check");
+    assert.equal(r.code, 1);
+    assert.doesNotMatch(r.text, /TOPSECRET/);
+    assert.equal((await app.run("compile")).code, 2, "compile does not read it either");
+  });
+});
+
+test("tauri-html without a directory for its HTML has no media root, and the finding says what to set", async () => {
+  const tauri = manifest({ framework: "tauri-html" });
+  for (const [files, file, words] of [
+    [{}, "src-tauri/tauri.conf.json", "there is no such file"],
+    [{ "tauri.conf.json": { build: { frontendDist: "http://localhost:1420" } } }, "tauri.conf.json", "names no directory inside the app"],
+    [{ "tauri.conf.json": { build: { frontendDist: "../elsewhere" } } }, "tauri.conf.json", "names no directory inside the app"],
+  ]) {
+    await withApp({ files, assets: tauri }, async (app) => {
+      const r = await app.run("assets", "check");
+      assert.equal(r.code, 2, r.text);
+      assert.deepEqual(rules(r), [`${file} no-media-root`]);
+      assert.ok(r.text.includes(words), r.text);
+    });
+  }
+});
+
+test("in an exclusion, ? is one character and * stays inside one folder", async () => {
+  const files = { "shots/a1.png": null, "shots/a12.png": null, "shots/a/.png.png": null, "golden/b.png": null, "golden/deep/c.png": null };
+  const assets = manifest({ excluded: [{ glob: "shots/a?.png", reason: "documentation_screenshot" }, { glob: "golden/*.png", reason: "golden_frame" }] });
+  await withApp({ files, assets }, async (app) => {
+    assert.deepEqual(rules(await app.run("assets", "check")).sort(), ["golden/deep/c.png undeclared-file", "shots/a/.png.png undeclared-file", "shots/a12.png undeclared-file"]);
+  });
+});
+
+// ── links to directories, and submodules
+
+const PICS = "public/media/images";
+const noMedia = manifest();
+
+/** [what, the app, its links as [path, target], the finding's path or null, words of the finding or the note]. `OUT` in a target is a directory outside the repo. */
+const LINKS = [
+  ["in the media root, to media elsewhere in the repo", { outside: { "shared/pics/evil.png": null } }, [[PICS, "../../../shared/pics"]], PICS, "a link to a directory"],
+  ["in the media root, to a directory without media", { outside: { "shared/docs/a.txt": "x" } }, [[PICS, "../../../shared/docs"]], PICS, "a link to a directory"],
+  ["in the media root, out of the repo", {}, [[PICS, "OUT/pics"]], PICS, "a link to a directory"],
+  ["in the media root, to nothing", {}, [[PICS, "../../../gone"]], PICS, "leads to nothing here"],
+  ["in a video folder, a .json that leads to nothing", {}, [["public/media/video/a.json", "gone.json"]], "public/media/video/a.json", "leads to nothing here"],
+  ["in the media root, with the name of a picture", { outside: { "shared/docs/a.txt": "x" } }, [[`${PICS}/a.png`, "../../../../shared/docs"]], `${PICS}/a.png`, "a link to a directory"],
+  ["the media root itself", { outside: { "shared/docs/a.txt": "x" } }, [["public/media", "../../shared/docs"]], "public/media", "a link to a directory"],
+  ["a folder above the media root", { outside: { "shared/docs/a.txt": "x" } }, [["public", "../shared/docs"]], "public", "a link to a directory"],
+  ["elsewhere, to media in the repo", { outside: { "shared/pics/evil.png": null } }, [["src/pics", "../../shared/pics"]], "src/pics", "holds media"],
+  ["elsewhere, to media two links away", { outside: { "shared/pics/evil.png": null } }, [["../hop/pics", "../shared/pics"], ["src/pics", "../../hop"]], "src/pics", "holds media"],
+  ["elsewhere, to media out of the repo", {}, [["src/pics", "OUT/pics"]], "src/pics", "holds media"],
+  ["elsewhere, to a directory without media", { outside: { "shared/docs/a.txt": "x" } }, [["src/docs", "../../shared/docs"]], null, null],
+  ["elsewhere, out of the repo, without media", {}, [["src/docs", "OUT/docs"]], null, null],
+  ["elsewhere, in a circle", {}, [["src/loop/self", "."]], null, null],
+  ["elsewhere, to build output that holds media", { outside: { ".gitignore": "dist/\n", "shared/docs/a.txt": "x" }, built: "../dist/a.png" }, [["src/dist", "../../dist"]], null, null],
+  ["elsewhere, to nothing", {}, [["src/pics", "../../gone"]], null, "src/pics is a link that leads to nothing here"],
+  ["elsewhere, to media an exclusion covers", { outside: { "shared/pics/evil.png": null }, assets: manifest({ excluded: [{ glob: "test/**", reason: "test_fixture" }] }) }, [["test/pics", "../../shared/pics"]], null, null],
+];
+
+for (const [what, over, links, at, words] of LINKS) {
+  test(`a tracked link ${what}: ${at === null ? "passes" : "refused"}`, async () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "dk-out-"));
+    fs.mkdirSync(path.join(out, "pics/deep"), { recursive: true });
+    fs.mkdirSync(path.join(out, "docs"));
+    fs.writeFileSync(path.join(out, "pics/deep/evil.png"), bytesFor("evil.png"));
+    fs.writeFileSync(path.join(out, "docs/a.txt"), "x");
+    try {
+      await withApp({ root: "web", assets: noMedia, ...over }, async (app) => {
+        for (const [rel, target] of links) link(app, rel, target.replace("OUT", out));
+        if (over.built) app.write(over.built);
+        app.add();
+        const r = await app.run("assets", "check");
+        assert.equal(r.code, at === null ? 0 : 1, r.text);
+        assert.deepEqual(rules(r), at === null ? [] : [`${at} linked-directory`]);
+        if (words) assert.ok(r.text.includes(words), r.text);
+      });
+    } finally {
+      fs.rmSync(out, { recursive: true, force: true });
+    }
+  });
+}
+
+test("a submodule in the media root is refused, one elsewhere is named in a note, and a link into it is read from disk", async () => {
+  const at = async (sub, more) =>
+    withApp({ files: { "README.md": "x" } }, async (app) => {
+      git(app.repo, "update-index", "--add", "--cacheinfo", `160000,${git(app.repo, "rev-parse", "HEAD").trim()},${sub}`);
+      app.write(`${sub}/x.png`);
+      // A real submodule is a repo of its own; without that, git would list its files as this repo's.
+      git(path.join(app.dir, sub), "init", "-q");
+      await more?.(app);
+      return app.run("assets", "check");
+    });
+  const inside = await at(`${PICS}/sub`);
+  assert.equal(inside.code, 1, inside.text);
+  assert.deepEqual(rules(inside), [`${PICS}/sub linked-directory`]);
+  assert.match(inside.text, /it is a submodule/);
+  const elsewhere = await at("vendor/sub");
+  assert.equal(elsewhere.code, 0, elsewhere.text);
+  assert.match(elsewhere.text, /note: vendor\/sub is a submodule\. Its files are not checked here\./);
+  const linked = await at("vendor/sub", (app) => {
+    link(app, "src/pics", "../vendor/sub");
+    git(app.repo, "add", "src/pics");
+  });
+  assert.deepEqual(rules(linked), ["src/pics linked-directory"]);
+});
+
+test("a declared file behind a link is told what is in its way, not to run git add", async () => {
+  await withApp({ root: "web", outside: { "shared/pics/a.png": bytesFor(A) }, assets: good().assets }, async (app) => {
+    link(app, PICS, "../../../shared/pics");
+    app.add();
+    const r = await app.run("assets", "check", "--base", "HEAD");
+    assert.equal(r.code, 1, r.text);
+    assert.deepEqual(rules(r), [`${PICS} linked-directory`, `${A} symlink`]);
+    assert.ok(r.text.includes(`it lies behind ${PICS}, which is a link`), r.text);
+  });
+});
+
 // ── a nested app root
+
+test("an app root in the media root, or around it, hides nothing and is a finding", async () => {
+  const evil = `${PICS}/evil.png`;
+  for (const root of ["public/media", PICS, "public"]) {
+    await withApp({ files: { [`${root}/design/compiled.json`]: "{}", [evil]: null } }, async (app) => {
+      const r = await app.run("assets", "check");
+      assert.equal(r.code, 1, r.text);
+      assert.deepEqual(rules(r).sort(), [`${root}/design app-in-media-root`, `${evil} undeclared-file`].sort(), root);
+    });
+  }
+});
+
+test("every other nested app that is skipped is named in a note", async () => {
+  const files = { "packages/a/design/assets.json": "{}", "packages/b/design/language.dtcg.json": "{}" };
+  const note = (n) => `note: ${n}/ is an app of its own, because it has its own design/ folder. Its files are not checked here.`;
+  for (const assets of [manifest(), null]) {
+    await withApp({ files, assets }, async (app) => {
+      const r = await app.run("assets", "check");
+      assert.deepEqual(r.lines.filter((l) => l.startsWith("note: packages/")), [note("packages/a"), note("packages/b")]);
+    });
+  }
+});
 
 test("the files of a nested app are not the parent's, and the parent may not declare them", async () => {
   const nested = { "packages/ext/design/language.dtcg.json": "{}", "packages/ext/src/media/images/b.png": null };
@@ -246,6 +411,53 @@ test("a file a framework places is judged like any other", async () => {
     app.write("design/assets.json", manifest({ files: [entry(A, "images")], framework_placed: [entry("src-tauri/icons/i.png", "icons", { ...UNKNOWN_FACTS, required_by: "Tauri reads it here." })] }));
     app.add();
     assert.deepEqual(rules(await app.run("assets", "check", "--base", "HEAD")), ["src-tauri/icons/i.png new-file-not-known"]);
+  });
+});
+
+test("a new picture of another manifest is asked for what its format records, and never for what it cannot", async () => {
+  const hero = "public/image-slots/hero.webp";
+  const terms = { commercial_use: "yes", tos_reviewed: "2026-10-01", source: "https://example.com/terms" };
+  const check = async (over) =>
+    withApp({ files: { "public/image-slots/old.webp": null, [STUDIO]: studio({ old: slot("old.webp") }) }, assets: managedApp().assets }, async (app) => {
+      app.write(hero);
+      app.write(STUDIO, studio({ old: slot("old.webp"), "home.hero": { ...slot("hero.webp"), ...over } }));
+      app.add();
+      return { plain: await app.run("assets", "check"), based: await app.run("assets", "check", "--base", "HEAD") };
+    });
+
+  // What studio writes for every picture it publishes: accepted, though it has no alt text and says nothing of an origin.
+  const full = await check({ licence: terms, binding: {} });
+  assert.equal(full.based.code, 0, full.based.text);
+  // `old` has no licence on record: older than the base, so it is counted and not refused.
+  assert.match(full.based.text, /note: 1 file has an origin, a licence or an AI mark that is not known\./);
+  assert.match(full.based.text, /note: 1 file has no used_for or alt written yet\./);
+
+  // Terms that forbid commercial use are known. A site that sells nothing may publish such a picture.
+  const no = await check({ licence: { ...terms, commercial_use: "no" } });
+  assert.equal(no.based.code, 0, no.based.text);
+  assert.match(no.based.text, /note: 2 files have an origin, a licence/, "the closed list has no word for it, so it counts as not known");
+
+  for (const [what, over, open] of [
+    ["no licence", {}, "licence"],
+    ["a licence nobody reviewed", { licence: { ...terms, tos_reviewed: null } }, "licence"],
+    ["unknown terms", { licence: { ...terms, commercial_use: "unknown" } }, "licence"],
+    ["no AI mark", { licence: terms, ai_generated: undefined }, "ai_generated"],
+    ["neither", { ai_generated: undefined }, "licence or its ai_generated"],
+  ]) {
+    const r = await check(over);
+    assert.equal(r.plain.code, 0, `${what}: without a base nothing is new`);
+    assert.deepEqual(rules(r.based), [`${hero} new-file-not-known`], what);
+    assert.ok(r.based.text.includes(`does not record its ${open}. Publish it again from qontinui-studio`), r.based.text);
+  }
+});
+
+test("a declared link that leads nowhere is the finding, with a base too", async () => {
+  await withApp(good(), async (app) => {
+    link(app, A, "gone.png");
+    app.add();
+    const r = await app.run("assets", "check", "--base", "HEAD");
+    assert.equal(r.code, 1, r.text);
+    assert.deepEqual(rules(r), [`${A} symlink`]);
   });
 });
 
@@ -374,7 +586,8 @@ test("a word or an option the command does not take is refused, and nothing is w
       [["compile", "--framework", "next"], "apply to assets init only"],
       [["assets", "sync", "--check"], "assets takes no --check"],
       [["assets", "init", "--framework", "react"], "--framework react is not known"],
-      [["assets", "check", "--base", "--output=x"], ""],
+      [["assets", "check", "--base", "--output=x"], "--base needs a value"],
+      [["assets", "check", "--base", "-x"], "--base -x is not a git ref"],
       [["assets", "check", "--base", ""], "--base needs a value"],
     ]) {
       const r = await app.run(...argv);

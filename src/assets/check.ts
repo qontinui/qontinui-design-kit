@@ -12,8 +12,10 @@ import { globToRegExp } from "./glob.js";
 import { inCategoryFolder, mediaRootOf, sourcesRoot } from "./layout.js";
 import { loadAssets, manifestPath, type ManifestLocation } from "./manifest.js";
 import { readManaged } from "./managed.js";
+import type { CompiledMedia } from "./compiled-types.js";
+import { isPlainFile, leadsTo, mediaBehind, touches } from "./links.js";
 import { bytesMatch, isLfsPointer, rowOf } from "./recognise.js";
-import { nestedOwner, scanApp } from "./scan.js";
+import { mediaTest, nestedOwner, scanApp } from "./scan.js";
 import { UNKNOWN, isNoApps, type AssetFile } from "./types.js";
 
 export interface CheckResult {
@@ -49,7 +51,7 @@ function unreferenced(rootDir: string, shipped: readonly AssetFile[], files: rea
   const left = new Map(shipped.map((f) => [f.path, f.path.slice(f.path.lastIndexOf("/") + 1)]));
   for (const f of files) {
     if (left.size === 0) break;
-    if (f.symlink || skip.includes(f.path) || !SEARCHED.test(f.path) || NOT_SEARCHED.test(f.path)) continue;
+    if (f.kind !== "file" || skip.includes(f.path) || !SEARCHED.test(f.path) || NOT_SEARCHED.test(f.path)) continue;
     const abs = path.join(rootDir, f.path);
     if (fs.statSync(abs).size > MAX_SEARCHED_BYTES) continue;
     const text = fs.readFileSync(abs, "utf8");
@@ -70,32 +72,61 @@ export function checkAssets(opts: CheckOptions): CheckResult {
   const findings: Finding[] = [];
   const notes: string[] = [];
   const add = (file: string, rule: string, message: string): void => void findings.push({ file, rule, message });
+  const noteNested = (nested: readonly string[]): void => {
+    for (const n of nested) notes.push(`${n}/ is an app of its own, because it has its own design/ folder. Its files are not checked here.`);
+  };
 
   const doc = loadAssets(opts);
   if (doc === null) {
-    const { media } = scanApp(rootDir, [`${sources}/video`]);
+    const { media, nested } = scanApp(rootDir, { mediaRoot: null, sources });
+    noteNested(nested);
     add(manifestFile, "missing-manifest", `this app has no media manifest, and git tracks ${count(media.length, "media file", "media files")} here. Run \`design-kit assets init\` to write one.`);
     return { findings, notes, media: media.length, noApps: null };
   }
   if (isNoApps(doc)) return { findings, notes, media: 0, noApps: doc.reason };
 
   const mediaRoot = mediaRootOf(doc.framework, opts);
-  const { files, media, nested } = scanApp(rootDir, [`${mediaRoot}/video`, `${sources}/video`]);
+  const { files, media, nested, misplaced, links } = scanApp(rootDir, { mediaRoot, sources });
   const tracked = new Map(files.map((f) => [f.path, f]));
   const placed = new Set(doc.framework_placed.map((f) => f.path));
   const declared = [...doc.files, ...doc.framework_placed];
   const declaredPaths = new Set(declared.map((f) => f.path));
   const excluded = doc.excluded.map((e) => ({ ...e, re: globToRegExp(e.glob) }));
 
+  const isMedia = mediaTest({ mediaRoot, sources });
+
+  noteNested(nested);
+  for (const n of misplaced) {
+    add(`${n}/design`, "app-in-media-root", `it makes ${n}/ an app of its own, which would leave files of ${mediaRoot}/ out of this check. Move this folder out of ${n}/, or delete it.`);
+  }
+
+  for (const l of links) {
+    if (touches(l.path, mediaRoot)) {
+      const what = l.kind === "submodule" ? "a submodule" : l.resolves ? "a link to a directory" : "a link that leads to nothing here";
+      add(l.path, "linked-directory", `it is ${what}, and git does not list what is behind it, so everything there would ship unchecked. Put the files themselves in ${mediaRoot}/.`);
+    } else if (l.kind === "symlink" && l.resolves) {
+      const behind = mediaBehind(rootDir, l.path, (p, abs) => isMedia(p, abs) && !excluded.some((e) => e.re.test(p)));
+      if (behind === "media") add(l.path, "linked-directory", `it is a link to a directory that holds media, and git does not list what is behind it. Put the files themselves in the app, or exclude ${l.path}/** in ${manifestFile} with its reason.`);
+      if (behind === "unknown") notes.push(`${l.path} is a link to a directory, and a part of it cannot be read. Whether it holds media is not known.`);
+    } else if (l.kind === "submodule") {
+      notes.push(`${l.path} is a submodule. Its files are not checked here.`);
+    } else {
+      notes.push(`${l.path} is a link that leads to nothing here. Whether it leads to media elsewhere is not known.`);
+    }
+  }
+
   const named = new Set<string>();
+  const managed: { media: CompiledMedia; manifest: string; open: string[] }[] = [];
   for (const m of doc.managed_elsewhere) {
     const read = readManaged(rootDir, m);
     findings.push(...read.findings);
     for (const f of [...read.media.map((x) => x.path), ...read.findings.map((x) => x.file)]) named.add(f);
-    for (const { path: p } of read.media) {
-      const known = tracked.get(p);
-      if (known === undefined) add(p, "managed-disagrees", `${m.manifest} names this file, and git does not track it, so no one else has it. Run \`git add ${p}\`.`);
-      else if (known.symlink) add(p, "managed-disagrees", `${m.manifest} names it, and it is a link, not a file. Replace it with a copy of the file it points to.`);
+    if (!named.has(m.manifest) && !tracked.has(m.manifest)) {
+      add(m.manifest, "managed-disagrees", `it describes ${m.directory}/, and git does not track it as a file of this app, so no one else has it. Run \`git add ${m.manifest}\`.`);
+    }
+    for (const f of read.media) {
+      if (!tracked.has(f.path)) add(f.path, "managed-disagrees", `${m.manifest} names this file, and git does not track it, so no one else has it. Run \`git add ${f.path}\`.`);
+      managed.push({ media: f, manifest: m.manifest, open: read.notRecorded.get(f.path) ?? [] });
     }
   }
 
@@ -125,16 +156,27 @@ export function checkAssets(opts: CheckOptions): CheckResult {
       add(f.path, "outside-folder", `its category is ${f.category}, and it is not in ${mediaRoot}/${f.category}/. Move it there (an original that does not ship goes to ${sources}/${f.category}/), or list it under framework_placed if a framework requires this path.`);
     }
     const abs = path.join(rootDir, f.path);
-    if (!fs.existsSync(abs)) {
+    const known = tracked.get(f.path);
+    // Before its target is looked at: a link is refused whether or not it leads anywhere.
+    if (known?.kind === "symlink") {
+      add(f.path, "symlink", `it is a link, not a file. Put the file itself at this path.`);
+      continue;
+    }
+    const behind = links.find((l) => f.path === l.path || f.path.startsWith(l.path + "/"));
+    if (behind) {
+      add(f.path, "symlink", `${behind.path === f.path ? `it is a ${behind.kind === "submodule" ? "submodule" : "link"}, not a file` : `it lies behind ${behind.path}, which is a ${behind.kind === "submodule" ? "submodule" : "link"}`}. Put the file itself at this path.`);
+      continue;
+    }
+    const to = leadsTo(abs);
+    if (to === "nothing") {
       add(f.path, "missing-file", `${manifestFile} declares it, and it does not exist. Restore the file, correct the path, or remove the entry.`);
       continue;
     }
-    const known = tracked.get(f.path);
-    if (known === undefined) add(f.path, "missing-file", `it exists here, and git does not track it, so no one else has it. Run \`git add ${f.path}\`.`);
-    if (known?.symlink) {
-      add(f.path, "symlink", `it is a link, not a file. Replace it with a copy of the file it points to.`);
+    if (to === "directory") {
+      add(f.path, "missing-file", `it is a directory, and ${manifestFile} declares it as a file. Correct the path, or remove the entry.`);
       continue;
     }
+    if (known === undefined) add(f.path, "missing-file", `it exists here, and git does not track it, so no one else has it. Run \`git add ${f.path}\`.`);
     const bytes = fs.readFileSync(abs);
     if (isLfsPointer(bytes)) {
       add(f.path, "wrong-content", `it is a Git LFS pointer, not the ${rowOf(f.path)?.label ?? "file"} itself. Run \`git lfs pull\`, or commit the file without LFS.`);
@@ -148,17 +190,28 @@ export function checkAssets(opts: CheckOptions): CheckResult {
     }
   }
   for (const f of declared) {
-    if (f.licence_file !== undefined && !tracked.has(f.licence_file)) {
-      add(f.path, "missing-licence-file", `it names the licence text ${f.licence_file}, which git does not track. Add that file, or correct licence_file.`);
+    if (f.licence_file === undefined) continue;
+    if (!tracked.has(f.licence_file)) {
+      add(f.path, "missing-licence-file", `it names the licence text ${f.licence_file}, which git does not track as a file of this app. Add that file, or correct licence_file.`);
+    } else if (!isPlainFile(rootDir, f.licence_file)) {
+      add(f.path, "missing-licence-file", `it names the licence text ${f.licence_file}, which is a link, so the text may not be in the repo. Replace the link with the text itself.`);
     }
   }
 
   if (opts.base !== undefined && opts.base !== null) {
-    const present = declared.filter((f) => tracked.has(f.path));
-    const base = readBase(rootDir, opts.base, present.map((f) => f.path));
+    // Git can hash a plain file only. Anything else has its own finding above.
+    const isFile = (p: string): boolean => tracked.get(p)?.kind === "file";
+    const present = declared.filter((f) => isFile(f.path));
+    const published = managed.filter((x) => isFile(x.media.path));
+    const base = readBase(rootDir, opts.base, [...present, ...published.map((x) => x.media)].map((f) => f.path));
+    const isNew = (p: string): boolean => !base.hasPath(p) && !base.hasContent(p);
+    for (const { media: f, manifest, open } of published) {
+      if (open.length === 0 || !isNew(f.path)) continue;
+      add(f.path, "new-file-not-known", `it is new since ${opts.base}, and ${manifest} does not record its ${open.join(" or its ")}. Publish it again from qontinui-studio, which records both for a picture whose terms were reviewed.`);
+    }
     for (const f of present) {
       const gaps = notKnown(f);
-      if (gaps.length === 0 || base.hasPath(f.path) || base.hasContent(f.path)) continue;
+      if (gaps.length === 0 || !isNew(f.path)) continue;
       add(f.path, "new-file-not-known", `it is new since ${opts.base}, and its ${gaps.join(", ")} ${gaps.length === 1 ? "is" : "are"} not known. Write where it came from, under which licence it may be used, and whether AI made it. Only files older than the manifest may say unknown.`);
     }
   }
@@ -167,9 +220,11 @@ export function checkAssets(opts: CheckOptions): CheckResult {
   for (const p of unreferenced(rootDir, shipped, files, [manifestFile, `${opts.designDir}/compiled.json`])) {
     notes.push(`${p}: no tracked file of this app mentions its name. It may be unused, or its path may be built at run time.`);
   }
-  const gaps = declared.filter((f) => notKnown(f).length > 0).length;
+  const everyFile = [...declared, ...managed.map((x) => x.media)];
+  const gaps = everyFile.filter((f) => notKnown(f).length > 0).length;
   if (gaps > 0) notes.push(`${count(gaps, "file has", "files have")} an origin, a licence or an AI mark that is not known.`);
-  const unwritten = declared.filter((f) => f.used_for === UNKNOWN || f.alt === UNKNOWN).length;
+  const unwritten =
+    declared.filter((f) => f.used_for === UNKNOWN || f.alt === UNKNOWN).length + managed.filter(({ media: f }) => f.alt === null && f.type !== "font").length;
   if (unwritten > 0) notes.push(`${count(unwritten, "file has", "files have")} no used_for or alt written yet.`);
   if (doc.title === UNKNOWN) notes.push(`the product has no title in ${manifestFile}.`);
   return { findings: findings.sort(byFile), notes, media: media.length, noApps: null };

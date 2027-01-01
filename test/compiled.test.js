@@ -131,6 +131,22 @@ test("the README shows the shape that is written: its manifest is read, and its 
   });
 });
 
+test("unknown in any free text is null, in a file and in a library", async () => {
+  const unknown = { role: "unknown", source: "unknown", licence_note: "unknown" };
+  const assets = manifest({
+    files: [entry(LOGO, "brand", unknown)],
+    framework_placed: [entry("src-tauri/icons/icon.png", "icons", { required_by: "unknown" })],
+    libraries: [{ kind: "icons", name: "lucide", used_for: "unknown", origin: "unknown", licence: "unknown", licence_note: "unknown", ai_generated: null }],
+  });
+  await withApp({ assets, files: { [LOGO]: null, "src-tauri/icons/icon.png": null } }, async (a) => {
+    await a.run("compile");
+    const c = a.readJson(COMPILED);
+    const [logo, icon] = c.media;
+    assert.deepEqual([logo.role, logo.source, logo.licence_note, icon.required_by], [null, null, null, null]);
+    assert.deepEqual([c.libraries[0].licence_note, c.libraries[0].used_for, c.libraries[0].licence], [null, null, "unknown"]);
+  });
+});
+
 test("the file is the same for the same input: no date, and no trace of the order the manifest was written in", async () => {
   const shuffled = app();
   const reverse = (o) => Object.fromEntries(Object.entries(o).reverse());

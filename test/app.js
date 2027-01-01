@@ -129,6 +129,6 @@ export async function withApp(opts, fn) {
 /** The findings of a check as `{ file, rule }`, read back from the printed lines. */
 export const findingsOf = (r) =>
   r.lines
-    .map((l) => /^(\S+): ([a-z-]+): (.+)$/.exec(l))
+    .map((l) => /^(.+?): ([a-z-]+): (.+)$/.exec(l))
     .filter((m) => m !== null && m[1] !== "note")
     .map((m) => ({ file: m[1], rule: m[2], message: m[3] }));

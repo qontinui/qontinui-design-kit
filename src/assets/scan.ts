@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { trackedFiles, type TrackedFile } from "./git.js";
+import { leadsTo, touches, type DirectoryLink } from "./links.js";
 import { rowOf, isLottie } from "./recognise.js";
 
 /** A `design/` with one of these makes its directory an app root. */
@@ -17,40 +18,74 @@ export function nestedAppRoots(files: readonly TrackedFile[]): string[] {
   return [...roots].sort();
 }
 
+export interface ScanFolders {
+  /** The app's media root; null while the kind of app is not known. */
+  mediaRoot: string | null;
+  /** `design/sources`. */
+  sources: string;
+}
+
 export interface AppFiles {
-  /** Every tracked file of this app that is on disk. */
+  /** Every tracked file of this app that is on disk, links to files included. */
   files: TrackedFile[];
   /** The ones that are media, by the closed list. */
   media: TrackedFile[];
+  /** The app roots inside this one, whose files are not this app's. */
   nested: string[];
+  /** App roots that would take the media root, or a part of it, out of this app. They are not honoured: their files stay this app's. */
+  misplaced: string[];
+  /** The links to a directory or to nothing, and the submodules: git lists no file behind them. */
+  links: DirectoryLink[];
 }
 
 /** The nested app root a path belongs to, or null. */
 export const nestedOwner = (p: string, nested: readonly string[]): string | null => nested.find((n) => p.startsWith(n + "/")) ?? null;
 
 /**
- * Read the app's files. `videoFolders` are the two `video/` folders, the only
- * places where a `.json` can be media, and there only when it is an animation.
+ * Is a file at `p`, whose bytes are at `abs`, media? By its extension, except
+ * for a `.json`: that is media only in one of the two `video/` folders, and
+ * there only when it is an animation.
  */
-export function scanApp(rootDir: string, videoFolders: readonly string[]): AppFiles {
-  const all = trackedFiles(rootDir);
-  const nested = nestedAppRoots(all);
-  const files = all.filter((f) => nestedOwner(f.path, nested) === null && onDisk(rootDir, f));
-  const media = files.filter((f) => {
-    const row = rowOf(f.path);
+export function mediaTest({ mediaRoot, sources }: ScanFolders): (p: string, abs: string) => boolean {
+  const roots = [...(mediaRoot === null ? [] : [mediaRoot]), sources];
+  return (p, abs) => {
+    const row = rowOf(p);
     if (row === null) return false;
     if (row.only_inside === null) return true;
-    return videoFolders.some((d) => f.path.startsWith(d + "/")) && isLottie(fs.readFileSync(path.join(rootDir, f.path)));
-  });
-  return { files, media, nested };
+    return roots.some((r) => p.startsWith(`${r}/${row.only_inside}/`)) && leadsTo(abs) === "file" && isLottie(fs.readFileSync(abs));
+  };
 }
 
-/** A tracked file that was deleted and not yet committed is on its way out; a link counts as present whatever it points at. */
-function onDisk(rootDir: string, f: TrackedFile): boolean {
-  try {
-    const st = fs.lstatSync(path.join(rootDir, f.path));
-    return st.isFile() || st.isSymbolicLink();
-  } catch {
-    return false;
+export function scanApp(rootDir: string, folders: ScanFolders): AppFiles {
+  const all = trackedFiles(rootDir);
+  const roots = nestedAppRoots(all);
+  const { mediaRoot } = folders;
+  const misplaced = mediaRoot === null ? [] : roots.filter((n) => touches(n, mediaRoot));
+  const nested = roots.filter((n) => !misplaced.includes(n));
+  const isMedia = mediaTest(folders);
+
+  const files: TrackedFile[] = [];
+  const media: TrackedFile[] = [];
+  const links: DirectoryLink[] = [];
+  for (const f of all) {
+    if (nestedOwner(f.path, nested) !== null) continue;
+    if (f.kind === "submodule") {
+      links.push({ path: f.path, kind: "submodule", resolves: true });
+      continue;
+    }
+    const abs = path.join(rootDir, f.path);
+    // A tracked file that was deleted and not yet committed is on its way out. One that became a link is a link.
+    const st = fs.lstatSync(abs, { throwIfNoEntry: false });
+    if (!st || !(st.isFile() || st.isSymbolicLink())) continue;
+    const kind = st.isSymbolicLink() ? "symlink" : f.kind;
+    const to = kind === "symlink" ? leadsTo(abs) : "file";
+    const counts = to !== "directory" && isMedia(f.path, abs);
+    if (to === "directory" || (to === "nothing" && !counts)) {
+      links.push({ path: f.path, kind: "symlink", resolves: to === "directory" });
+      continue;
+    }
+    files.push({ path: f.path, kind });
+    if (counts) media.push({ path: f.path, kind });
   }
+  return { files, media, nested, misplaced, links };
 }
