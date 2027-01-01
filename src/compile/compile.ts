@@ -3,7 +3,7 @@ import path from "node:path";
 import { TOKEN_PACKAGE, loadTokenPackage, tokenLeaves, type LoadContext } from "../adapters/design-tokens.js";
 import { budgetEntries, emitBudgets, emitThresholds } from "../emit/budgets.js";
 import { conditionUndeclared, conditionsOf, emitConditions, type ConditionalSource, type ConditionsReport } from "../emit/conditions.js";
-import { emitGuide, guideFileName } from "../emit/guide.js";
+import { emitGuide, guideFileName, guideLook } from "../emit/guide.js";
 import { varName } from "../emit/names.js";
 import { emitTheme } from "../emit/theme.js";
 import { loadEvidence } from "../threshold/stage.js";
@@ -16,20 +16,25 @@ import {
   type DesignSource,
   type GroupName,
   type Leaf,
+  type MainColourSpec,
   type SourceKind,
   type ValueType,
+  isIdentityPath,
 } from "../source/schema.js";
 import { aliasTarget, cssValue } from "../source/value.js";
 import { outOfBand, type OutOfBand } from "./bands.js";
-import type { Entry } from "./model.js";
+import { checkLook } from "./look.js";
+import type { Entry, IdentityState } from "./model.js";
 import { ALL } from "../kit/registry.js";
 import { COLOR_ROLES, FONT_FAMILY_ROLES, STATE_MIX } from "./roles.js";
 import {
   classifyGroups,
+  inUseLeaves,
   nextUndeclaredGroup,
   undeclaredLeaves,
   unverifiedProvenance,
   type GroupReport,
+  type InUseEntry,
   type ProvenanceEntry,
   type UndeclaredEntry,
 } from "./state.js";
@@ -54,8 +59,11 @@ export interface CompileReport {
   schema: 1;
   name: string;
   groups: Record<GroupName, GroupReport>;
-  /** `undeclared` when any identity role rendered as a platform keyword (plan D3). */
-  identity: { state: "declared" | "undeclared"; system_fallbacks: string[] };
+  /**
+   * `undeclared` when any identity role rendered as a platform keyword (plan
+   * D3); `in_use` when none did and some identity value ships undecided.
+   */
+  identity: { state: IdentityState; system_fallbacks: string[] };
   undeclared: UndeclaredEntry[];
   unverified_provenance: ProvenanceEntry[];
   resolved_from: { package: string; ref: string | null; version: string; sha: string | null; label: string }[];
@@ -68,12 +76,20 @@ export interface CompileReport {
   next_undeclared_group: GroupName | null;
   /** The kit's width and height conditions: each one's `@media` prelude from this source, or `undeclared`. */
   conditions: ConditionsReport;
+  /** Every value that ships and nobody decided. Absent when there is none. */
+  in_use?: InUseEntry[];
+  /** The source's `main_colours`, in order, each with its value. Absent when the source has no list. */
+  main_colours?: (MainColourSpec & { value: string | null })[];
+  /** The parts the source says the product does not have, with the reason. Absent when it names none. */
+  without?: DesignSource["without"];
 }
 
 export interface CompileResult {
   /** Output file name (relative to the out dir) -> content. */
   outputs: Record<string, string>;
   report: CompileReport;
+  /** The parsed source, before imports were merged. */
+  source: DesignSource;
   /** Every leaf after imports were merged. */
   leaves: Leaf[];
   /** Every value-bearing entry the emitters wrote, including the platform-keyword fallbacks. */
@@ -304,6 +320,12 @@ export async function compileSource(opts: CompileOptions): Promise<CompileResult
   const valueEntries = entriesFor(leaves);
   const fallbacks = identityFallbacks(valueEntries);
   const entries = [...valueEntries, ...fallbacks].sort(byPath);
+  const lookProblems = checkLook(source, leaves, valueEntries);
+  if (lookProblems.length > 0) throw new SourceError(lookProblems);
+  const inUse = inUseLeaves(leaves).sort(byPath);
+  const cssOf = new Map(valueEntries.map((e) => [e.path, e.resolvedCss]));
+  const mainColours = source.mainColours?.map((c) => ({ ...c, value: cssOf.get(c.path) ?? null })) ?? null;
+  const identity: IdentityState = fallbacks.length > 0 ? "undeclared" : inUse.some((l) => isIdentityPath(l.path)) ? "in_use" : "declared";
 
   const groups = classifyGroups(leaves);
   const stated = undeclaredLeaves(leaves);
@@ -322,7 +344,7 @@ export async function compileSource(opts: CompileOptions): Promise<CompileResult
     schema: 1,
     name: source.name,
     groups,
-    identity: { state: fallbacks.length > 0 ? "undeclared" : "declared", system_fallbacks: fallbacks.map((f) => f.path).sort() },
+    identity: { state: identity, system_fallbacks: fallbacks.map((f) => f.path).sort() },
     undeclared,
     unverified_provenance: unverifiedProvenance(leaves).sort(byPath),
     resolved_from: partial.resolved_from,
@@ -338,6 +360,10 @@ export async function compileSource(opts: CompileOptions): Promise<CompileResult
     out_of_band: outOfBand(entries, source),
     next_undeclared_group: nextUndeclaredGroup(groups),
     conditions,
+    // Written only when the source says something about them, so a source that does not keeps its report byte for byte.
+    ...(inUse.length > 0 ? { in_use: inUse } : {}),
+    ...(mainColours !== null ? { main_colours: mainColours } : {}),
+    ...(Object.keys(source.without).length > 0 ? { without: source.without } : {}),
   };
 
   const evidencePath = opts.evidencePath ?? path.join(path.dirname(opts.sourcePath), "threshold-evidence.json");
@@ -348,12 +374,12 @@ export async function compileSource(opts: CompileOptions): Promise<CompileResult
     "tokens.ts": emitTokensTs(entries, report.identity.state, undeclared.map((u) => u.path)),
     "theme.css": emitTheme(entries),
     "compile-report.json": JSON.stringify(report, null, 2) + "\n",
-    [guideFileName(source.name)]: emitGuide(source.name, entries),
+    [guideFileName(source.name)]: emitGuide(source.name, entries, guideLook(mainColours, inUse)),
     "design-budgets.json": emitBudgets(budgets.budgets),
     "visual-system.thresholds.json": emitThresholds(budgets.thresholds),
     "conditions.css": emitConditions(kit, conditions),
   };
-  return { outputs, report, leaves, entries };
+  return { outputs, report, source, leaves, entries };
 }
 
 /** Write the outputs under `outDir`. */
