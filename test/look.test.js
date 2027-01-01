@@ -141,6 +141,30 @@ test("a declared alias of a value nobody decided is not decided either", async (
   assert.equal(r.leaf("color.role.link").state, "decided");
 });
 
+test("a shadow with a colour nobody decided is not decided, as one value and as a list", async () => {
+  const px = (value) => ({ value, unit: "px" });
+  const layer = (color) => ({ color, offsetX: px(0), offsetY: px(1), blur: px(2), spread: px(0) });
+  const r = await compile({
+    color: { brand: { ink: leaf("color", "#111111", SHIPS), sky: leaf("color", "#336699", "declared") } },
+    space: {
+      depth: {
+        one: leaf("shadow", layer("{color.brand.ink}"), "declared"),
+        list: leaf("shadow", [layer("{color.brand.sky}"), layer("{color.brand.ink}")], "declared"),
+        good: leaf("shadow", layer("{color.brand.sky}"), "declared"),
+      },
+    },
+  });
+  assert.deepEqual(["one", "list", "good"].map((n) => r.leaf(`space.depth.${n}`).state), ["in_use", "in_use", "decided"]);
+});
+
+test("a main colour that is also a role counts toward the interface colours, one that is not does not", async () => {
+  const main_colours = [{ path: "color.role.accent", name: "Ink", used_for: "Buttons." }, { path: "color.brand.sky", name: "Sky", used_for: "Headlines." }];
+  const color = { brand: { sky: leaf("color", "#336699", SHIPS) }, role: { ...roles("declared"), accent: leaf("color", "#111111", SHIPS) } };
+  const part = (await compile(withExt({ main_colours }, { color }))).part("interface_colours");
+  assert.equal(part.state, "in_use");
+  assert.ok(part.leaves.includes("color.role.accent") && !part.leaves.includes("color.brand.sky"), part.leaves.join());
+});
+
 test("the report and the style guide say of a main colour what compiled.json says: a role that takes an undecided colour is undecided", async () => {
   const color = { brand: { p: leaf("color", "#111111", SHIPS) }, role: { accent: leaf("color", "{color.brand.p}", "declared") } };
   const r = await compile(
