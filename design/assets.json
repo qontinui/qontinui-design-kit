@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "apps": "none",
+  "reason": "This repo is the design kit itself. Its design source and its test apps are examples for the tests, not products."
+}
