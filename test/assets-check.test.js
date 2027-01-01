@@ -403,8 +403,8 @@ test("a link to a directory that cannot be read in full is named in a note, and 
 });
 
 test("where git writes links as text files, a tracked link in the media root is judged as on any other computer", async () => {
-  const links = { [PICS]: "../../../shared/docs", "public/media/fonts/OFL.txt": "../../../licenses/OFL.txt", "public/media/video/gone": "../../../gone", "src/docs": "../../shared/docs" };
-  await withApp({ root: "web", assets: noMedia, files: { "licenses/OFL.txt": "x" }, outside: { "shared/docs/a.txt": "x" } }, async (app) => {
+  const links = { [PICS]: "../../../shared/docs", "public/media/fonts/OFL.txt": "../../../licenses/OFL.txt", "public/media/video/gone": "../../../gone", "public/media/video/wave.json": "../../../lottie/wave.json", "src/docs": "../../shared/docs" };
+  await withApp({ root: "web", assets: noMedia, files: { "licenses/OFL.txt": "x", "lottie/wave.json": null }, outside: { "shared/docs/a.txt": "x" } }, async (app) => {
     for (const [rel, target] of Object.entries(links)) link(app, rel, target);
     app.add();
     const real = await app.run("assets", "check");
@@ -414,9 +414,25 @@ test("where git writes links as text files, a tracked link in the media root is 
     assert.ok(fs.lstatSync(path.join(app.dir, PICS)).isFile());
     const r = await app.run("assets", "check");
     assert.equal(r.code, 1, r.text);
-    assert.deepEqual(rules(r), [`${PICS} linked-directory`, "public/media/video/gone linked-directory"]);
+    assert.deepEqual(rules(r), [`${PICS} linked-directory`, "public/media/video/gone linked-directory", "public/media/video/wave.json undeclared-file"]);
     assert.deepEqual(findingsOf(r), findingsOf(real), "the same findings, word for word");
     assert.match(r.text, /note: src\/docs is a link to a directory, and a part of it cannot be read/);
+  });
+});
+
+test("a tracked link that a real animation replaced, before git add, is media like the animation itself", async () => {
+  const anim = "public/media/video/wave.json";
+  await withApp({ assets: noMedia, files: { "lottie/wave.json": null } }, async (app) => {
+    link(app, anim, "../../../lottie/wave.json");
+    app.add();
+    fs.rmSync(path.join(app.dir, anim));
+    app.write(anim);
+    for (const staged of [false, true]) {
+      if (staged) app.add();
+      const r = await app.run("assets", "check");
+      assert.equal(r.code, 1, r.text);
+      assert.deepEqual(rules(r), [`${anim} undeclared-file`], `staged: ${staged}`);
+    }
   });
 });
 
