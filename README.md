@@ -55,7 +55,7 @@ Two keys beside `name` say what the values alone cannot:
 - `main_colours` is an ordered list of one to six colours. Each has the `path` of a colour leaf or role, a `name` and a `used_for`; an entry without one of them is refused. A source without the list has undecided main colours.
 - `without` says that the product has no such part, and why. The parts are `main_colours`, `typeface`, `interface_colours` and `code_typeface`. A source that says so and still states a value for the part is refused. The logo is stated in `design/assets.json` instead.
 
-`compile-report.json` and the style guide (under `look`) carry both, and the `in_use` leaves, when a source uses them. The outputs of a source that uses none of the three are unchanged.
+`compile-report.json` and the style guide (under `look`) carry both, and the `in_use` leaves, when a source uses them. Each main colour there has the same `state` as in `design/compiled.json`. The outputs of a source that uses none of the three are unchanged.
 
 An undeclared identity renders as a CSS **system keyword** (`Canvas`, `CanvasText`, `ButtonFace`, `GrayText`, `Highlight`, `system-ui`, ...) plus state deltas (`color-mix(in oklab, CanvasText 8%, Canvas)`). Those are the browser's values, not a palette the fleet chose. The report says `identity.state: "undeclared"` and lists the roles that fell back.
 
@@ -143,26 +143,39 @@ Inline SVG in components and `data:` URIs are code, and are outside this standar
 
 **`assets sync`** fills `sha256` and `bytes` and changes nothing else. It exits 1 when a declared file does not exist.
 
-**`assets check`** prints one line per finding, `<file>: <rule>: <what is wrong and what to do>`. Lines that begin with `note:` never fail it: a shipped file whose name no tracked file mentions, and how many files still have facts that are not known.
+The hash is of the file's bytes, and git may change the line endings of a text file at checkout (`core.autocrlf`). An SVG or a Lottie file would then fail `hash-differs` on one computer and pass on another. Add this to the repo's `.gitattributes`, unless it already sets `eol=lf` for them:
+
+```gitattributes
+*.svg -text
+**/video/**/*.json -text
+```
+
+**`assets check`** prints one line per finding, `<file>: <rule>: <what is wrong and what to do>`. Lines that begin with `note:` never fail it: a shipped file whose name no tracked file mentions, how many files still have facts that are not known, each nested app and each submodule whose files were not checked, and each link that leads to nothing.
 
 | rule | what is wrong |
 |---|---|
 | `missing-manifest` | the app has no `design/assets.json` |
 | `undeclared-file` | git tracks a media file with no entry |
+| `linked-directory` | a link to a directory, a link that leads to nothing, or a submodule in the media root; elsewhere, a link to a directory that holds media |
+| `app-in-media-root` | a `design/` folder makes an app root in, or around, the media root |
 | `outside-folder` | a file is not in the folder of its category |
 | `missing-file` | a declared file does not exist, or git does not track it |
 | `hash-differs`, `size-differs` | a declared file changed |
 | `wrong-content` | the bytes are not what the name says, or are a Git LFS pointer |
 | `symlink` | a declared file is a link |
-| `missing-licence-file` | git does not track the licence text an entry names |
+| `missing-licence-file` | the licence text an entry names is a link, or git does not track it |
 | `in-nested-app` | the file belongs to an app root inside this one |
 | `excluded-but-ships` | an exclusion covers a file in the media root |
-| `managed-disagrees` | the other manifest and its directory do not agree |
+| `managed-disagrees` | the other manifest and its directory do not agree, or one of them is a link or is not tracked |
 | `new-file-not-known` | with `--base`: a new file without a known `origin`, `licence` or `ai_generated` |
 
 A manifest that cannot be read at all (a path outside the app root, an unknown category, a missing reason, a duplicate path, a missing `identity.logo`) exits 2, in `compile` and `sync` too, with one line per problem.
 
-**In CI**, `--base <ref>` refuses a file that is new since `<ref>` while its rights are not known, so only files older than the manifest may say `unknown`. New means that neither its path nor its content was anywhere in the base's tree, so a moved file is not new and the first adoption does not fail itself. A base that cannot be resolved exits 3, never 0. CI checkouts are shallow, so the step fetches the base first. A pull request uses its base branch, a merge candidate uses `main`, and a push to the default branch has no base:
+**In CI**, `--base <ref>` refuses a file that is new since `<ref>` while its rights are not known, so only files older than the manifest may say `unknown`. New means that neither its path nor its content was anywhere in the base's tree, so a moved file is not new and the first adoption does not fail itself.
+
+A new picture of a `managed_elsewhere` directory is judged by what the qontinui-studio manifest records: `ai_generated` and the reviewed terms of the image generator (`licence`). Studio writes both for every picture it publishes. It has no field for the origin of a picture that no model made, or for a picture that needs no text alternative, so `--base` never asks for those; they are in the count of facts that are not known. Terms that forbid commercial use are known, but the list of licences has no word for them: the licence reads `unknown`, and `licence_note` says what the terms are.
+
+A base that cannot be resolved exits 3, never 0. CI checkouts are shallow, so the step fetches the base first. A pull request uses its base branch, a merge candidate uses `main`, and a push to the default branch has no base:
 
 ```yaml
 - name: Every media file is declared
@@ -186,7 +199,7 @@ A manifest that cannot be read at all (a path outside the app root, an unknown c
 
 `compile` writes it beside the source, not in the output directory, and `compile --check` fails when it is missing or stale. It holds the whole look and the whole media list, so a reader of an app needs no other file. It has no date and no kit version, and a list whose order means nothing is sorted, so the same input gives the same bytes. The TypeScript type is `CompiledStyle`.
 
-An app without `design/assets.json` gets the file too, with `media_recorded: false`. For a repo that says `"apps": "none"`, `compile` writes no `compiled.json` and says so, and `compile --check` fails if there is one. `compile` counts excluded files with git, so a manifest with `excluded` needs a git checkout.
+An app without `design/assets.json` gets the file too, with `media_recorded: false`. For a repo that says `"apps": "none"`, `compile` writes no `compiled.json` and says so, and `compile --check` fails if there is one. `compile` counts excluded files with git, so a manifest with `excluded` needs a git checkout. It counts tracked files: run `git add` first and `compile` after it, and compile again after a merge, because two branches that each add an excluded file merge cleanly and leave the count one short.
 
 Every key is always present. A fact that does not apply or that nobody recorded is `null`; only `origin` and `licence` keep the word `unknown`.
 
@@ -200,13 +213,13 @@ Every key is always present. A fact that does not apply or that nobody recorded 
 | `media_recorded` | `false` when the app has no `design/assets.json`; then the media is not known, rather than empty |
 | `look.parts` | the five parts, always in this order: `logo`, `main_colours`, `typeface`, `interface_colours`, `code_typeface` |
 | `look.main_colours` | the named colours, in the source's order; empty when nobody named any |
-| `look.typefaces` | every `type.family.*` leaf, by path |
+| `look.typefaces` | every `type.family.*` leaf, by path, except those of a part the product does not have (`without`) |
 | `leaves` | every leaf of the source and its imports, and every value the kit needs that the source does not state, by path |
 | `media` | every media file, by path |
 | `libraries` | what ships without a file, by name |
 | `excluded` | the number of tracked media files left out, per reason |
 
-A `state` is `decided`, `in_use` (it ships and nobody decided it), `undecided` (there is no value) or `none` (the product has no such part). A part is as undecided as its least decided leaf, and a leaf that takes its value from another is as undecided as that one. `interface_colours` is every colour except a main colour that is not also a role.
+A `state` is `decided`, `in_use` (it ships and nobody decided it; an `authored` leaf without a ref counts as this), `undecided` (there is no value) or `none` (the product has no such part). A part is as undecided as its least decided leaf, and a leaf that takes its value from another is as undecided as that one. `interface_colours` is every colour except a main colour that is not also a role.
 
 One entry of each list:
 
