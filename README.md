@@ -6,22 +6,31 @@ Status: Phases 1 to 6 of plan `2026-11-19-the-visual-system-is-prose-no-build-st
 
 ## Use
 
+Install the kit in its own folder below the app. Ignore that folder's `node_modules` in git: a rule `/node_modules` does not cover it.
+
 ```sh
-npm install github:qontinui/qontinui-design-kit#<tag-or-sha>   # prepare builds dist/
-npx design-kit compile            # design/language.dtcg.json -> src/design/{tokens.css,tokens.ts,theme.css,compile-report.json} and design/compiled.json
-npx design-kit compile --check    # exit 1 when the committed outputs differ from a fresh compile
-npx design-kit status             # each group's state and the next undeclared group
-npx design-kit diff --base origin/main      # LOOSENED lines for budgets and thresholds that moved toward permissive; exit 0 always
-npx design-kit lint-classes src             # arbitrary-value classes and inline literal colours or lengths in .tsx files
-npx design-kit specimen [--check]           # specimen.html: every component x variant x state, plus a design-system board
-npx design-kit check-states specimen.html   # forced-state measurement through the published exec door -> state-coverage.json
-npx design-kit validate-guide src/design/<app>.styleguide.uibridge.json specimen.html
-npx design-kit validate-guide <guide> http://localhost:3001/route --storage-state auth.json --json out/route.json   # an authed route, machine-readable
-npx design-kit index [--check]              # the component index between the markers in CLAUDE.md
-npx design-kit assets init                  # write the first design/assets.json from the files git tracks
-npx design-kit assets sync                  # fill the sha256 and bytes of every declared file
-npx design-kit assets check [--base origin/main]   # does design/assets.json agree with the files git tracks?
+# in the app root, the directory that holds design/
+npm install --prefix design/kit github:qontinui/qontinui-design-kit#<tag>   # prepare builds dist/; commit package.json and package-lock.json
+printf '\ndesign/kit/node_modules/\n' >> .gitignore
+dk=design/kit/node_modules/.bin/design-kit
+"$dk" compile            # design/language.dtcg.json -> src/design/{tokens.css,tokens.ts,theme.css,compile-report.json} and design/compiled.json
+"$dk" compile --check    # exit 1 when the committed outputs differ from a fresh compile
+"$dk" status             # each group's state and the next undeclared group
+"$dk" diff --base origin/main      # LOOSENED lines for budgets and thresholds that moved toward permissive; exit 0 always
+"$dk" lint-classes src             # arbitrary-value classes and inline literal colours or lengths in .tsx files
+"$dk" specimen [--check]           # specimen.html: every component x variant x state, plus a design-system board
+"$dk" check-states specimen.html   # forced-state measurement through the published exec door -> state-coverage.json
+"$dk" validate-guide src/design/<app>.styleguide.uibridge.json specimen.html
+"$dk" validate-guide <guide> http://localhost:3001/route --storage-state auth.json --json out/route.json   # an authed route, machine-readable
+"$dk" index [--check]              # the component index between the markers in CLAUDE.md
+"$dk" assets init                  # write the first design/assets.json from the files git tracks
+"$dk" assets sync                  # fill the sha256 and bytes of every declared file
+"$dk" assets check [--base origin/main]   # does design/assets.json agree with the files git tracks?
 ```
+
+`compile` needs the source, `design/language.dtcg.json`; "The source" below says what it holds. `index`, `check-states` and `validate-guide` need optional peers: `typescript` for `index`, and for the other two the packages that "The kit slice, the specimen and the state check" names. An app that imports the kit's components also installs the kit in its own `package.json`, because its code cannot see a package in `design/kit/`.
+
+Call the installed file, as above. A bare `npx design-kit` finds only a kit that is installed in the app's folder, in one above it, or globally. Otherwise npx asks the public npm registry for a package of that name, and this kit is not published there.
 
 Exit codes: 0 ok, 1 drift (`--check`) or findings, 2 the source was refused or the command was misused, 3 UNKNOWN (the instrument could not measure, or the list of files, a tracked file or the `--base` ref could not be read). A `validate-guide --json` report that cannot be written exits 2 after the verdict is printed.
 
@@ -76,6 +85,7 @@ The unit is the **app root**: the directory that holds an app's `design/`. A rep
     assets.json            what each media file is
     compiled.json          written by `design-kit compile`
     sources/               editable originals, in the same five folders; never shipped
+    kit/                   the pinned design-kit that CI installs
   <media root>/
     brand/  icons/  images/  video/  fonts/      a group folder below a category is allowed
 ```
@@ -180,7 +190,11 @@ A new picture of a `managed_elsewhere` directory is judged by what the qontinui-
 A base that cannot be resolved exits 3, never 0. CI checkouts are shallow, so the step fetches the base first. A pull request uses its base branch, a merge candidate uses `main`, and a push to the default branch has no base:
 
 ```yaml
+- name: Install the pinned design-kit
+  working-directory: <app root>
+  run: npm ci --prefix design/kit
 - name: Every media file is declared
+  working-directory: <app root>
   env:
     PR_BASE: ${{ github.base_ref }}
   run: |
@@ -191,11 +205,17 @@ A base that cannot be resolved exits 3, never 0. CI checkouts are shallow, so th
     esac
     if [ -n "$base" ]; then
       git fetch --no-tags --depth=1 origin "+refs/heads/$base:refs/remotes/origin/$base"
-      npx design-kit assets check --base "origin/$base"
+      design/kit/node_modules/.bin/design-kit assets check --base "origin/$base"
     else
-      npx design-kit assets check
+      design/kit/node_modules/.bin/design-kit assets check
     fi
 ```
+
+The fetch needs a login in a private repo. Where the checkout step keeps none (`persist-credentials: false`), check out with `fetch-depth: 0` instead and leave the fetch out.
+
+Run this step only in a checkout that CI throws away. `git fetch --depth=1` cuts off the history of the clone it runs in, and a git worktree shares that clone with every other worktree. `git merge-base` with the base then answers nothing in every worktree whose branch does not contain the fetched commit. `git fetch --unshallow` repairs such a clone.
+
+To try the step by hand, make a copy with `git clone --no-local <path>`. In the copy, run `git remote set-url origin <the real address>` first, because its `origin` is your own clone.
 
 ## `design/compiled.json`
 
