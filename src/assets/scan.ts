@@ -9,13 +9,14 @@ import { rowOf, isLottie } from "./recognise.js";
 const DESIGN_FILES = ["language.dtcg.json", "assets.json", "compiled.json"];
 
 /** The app roots nested below this one, each relative to it. */
-export function nestedAppRoots(files: readonly TrackedFile[]): string[] {
+export function nestedRootsIn(files: readonly string[], sources: string): string[] {
   const roots = new Set<string>();
-  for (const { path: p } of files) {
+  for (const p of files) {
     const m = /^(.+)\/design\/([^/]+)$/.exec(p);
     if (m && DESIGN_FILES.includes(m[2] as string)) roots.add(m[1] as string);
   }
-  return [...roots].sort();
+  // The app's own design directory may lie deeper than its root. It makes no other app there.
+  return [...roots].filter((n) => !sources.startsWith(n + "/")).sort();
 }
 
 export interface ScanFolders {
@@ -58,8 +59,7 @@ export function mediaTest({ mediaRoot, sources }: ScanFolders): (p: string, abs:
 
 export function scanApp(rootDir: string, folders: ScanFolders): AppFiles {
   const all = trackedFiles(rootDir);
-  // The app's own design directory may lie deeper than its root. It makes no other app there.
-  const roots = nestedAppRoots(all).filter((n) => !folders.sources.startsWith(n + "/"));
+  const roots = nestedRootsIn(all.map((f) => f.path), folders.sources);
   const { mediaRoot } = folders;
   const misplaced = mediaRoot === null ? [] : roots.filter((n) => touches(n, mediaRoot));
   const nested = roots.filter((n) => !misplaced.includes(n));

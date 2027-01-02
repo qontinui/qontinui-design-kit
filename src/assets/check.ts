@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { byFile, type Finding } from "./findings.js";
 import { readBase, type TrackedFile } from "./git.js";
+import { exclusionsOf, pagesOfBase } from "./exclusions.js";
 import { globToRegExp } from "./glob.js";
 import { inCategoryFolder, mediaRootOf, sourcesRoot } from "./layout.js";
 import { loadAssets, manifestPath, type ManifestLocation } from "./manifest.js";
@@ -91,7 +92,7 @@ export function checkAssets(opts: CheckOptions): CheckResult {
   const placed = new Set(doc.framework_placed.map((f) => f.path));
   const declared = [...doc.files, ...doc.framework_placed];
   const declaredPaths = new Set(declared.map((f) => f.path));
-  const excluded = doc.excluded.map((e) => ({ ...e, re: globToRegExp(e.glob) }));
+  const leftOut = exclusionsOf(doc.excluded, files.map((f) => f.path), mediaRoot);
 
   const isMedia = mediaTest({ mediaRoot, sources });
 
@@ -105,8 +106,9 @@ export function checkAssets(opts: CheckOptions): CheckResult {
       const what = l.kind === "submodule" ? "a submodule" : l.resolves ? "a link to a directory" : "a link that leads to nothing here";
       add(l.path, "linked-directory", `it is ${what}, and git does not list what is behind it, so everything there would ship unchecked. Put the files themselves in ${mediaRoot}/.`);
     } else if (l.kind === "symlink" && l.resolves) {
-      const behind = mediaBehind(rootDir, l.path, (p, abs) => isMedia(p, abs) && !excluded.some((e) => e.re.test(p)));
-      if (behind === "media") add(l.path, "linked-directory", `it is a link to a directory that holds media, and git does not list what is behind it. Put the files themselves in the app, or exclude ${l.path}/** in ${manifestFile} with its reason.`);
+      // A published page excuses no link: what it leads to is not the page's, and no one would count it.
+      const behind = mediaBehind(rootDir, l.path, (p, abs) => isMedia(p, abs) && leftOut(p)?.page !== null);
+      if (behind === "media") add(l.path, "linked-directory", `it is a link to a directory that holds media, and git does not list what is behind it. Put the files themselves ${leftOut(l.path)?.page ? "there. A published page excuses no link" : `in the app, or exclude ${l.path}/** in ${manifestFile} with its reason`}.`);
       if (behind === "unknown") notes.push(`${l.path} is a link to a directory, and a part of it cannot be read. Whether it holds media is not known.`);
     } else if (l.kind === "submodule") {
       notes.push(`${l.path} is a submodule. Its files are not checked here.`);
@@ -130,6 +132,11 @@ export function checkAssets(opts: CheckOptions): CheckResult {
     }
   }
 
+  const pages = new Map<string, number>();
+  const notAPage = (p: string): string => {
+    const e = doc.excluded.find((x) => x.reason === "published_page" && globToRegExp(x.glob).test(p));
+    return e ? ` The exclusion ${e.glob} does not cover it: a published page is a folder with an index.html that the glob matches too, and it neither holds ${mediaRoot}/ nor is inside it.` : "";
+  };
   for (const { path: p } of media) {
     if (declaredPaths.has(p)) continue;
     const label = rowOf(p)?.label ?? "media file";
@@ -138,12 +145,13 @@ export function checkAssets(opts: CheckOptions): CheckResult {
       if (!named.has(p)) add(p, "managed-disagrees", `${owner.manifest} owns ${owner.directory}/ and does not name this file. Publish it from qontinui-studio, or move it to the media root and declare it in ${manifestFile}.`);
       continue;
     }
-    const out = excluded.find((e) => e.re.test(p));
+    const out = leftOut(p);
     if (out) {
+      if (out.page !== null) pages.set(out.page, (pages.get(out.page) ?? 0) + 1);
       if (p.startsWith(mediaRoot + "/")) add(p, "excluded-but-ships", `the exclusion ${out.glob} leaves it out, and everything in ${mediaRoot}/ ships. Move it out of ${mediaRoot}/, or declare it and narrow the exclusion.`);
       continue;
     }
-    add(p, "undeclared-file", `${manifestFile} has no entry for this ${label}. Add one (${ENTRY}) and run \`design-kit assets sync\`, or delete the file.`);
+    add(p, "undeclared-file", `${manifestFile} has no entry for this ${label}. Add one (${ENTRY}) and run \`design-kit assets sync\`, or delete the file.${notAPage(p)}`);
   }
 
   for (const f of declared) {
@@ -202,10 +210,19 @@ export function checkAssets(opts: CheckOptions): CheckResult {
     // Git can hash a plain file only. Anything else has its own finding above.
     const isFile = (p: string): boolean => tracked.get(p)?.kind === "file";
     const present = declared.filter((f) => isFile(f.path));
-    const published = managed.filter((x) => isFile(x.media.path));
-    const base = readBase(rootDir, opts.base, [...present, ...published.map((x) => x.media)].map((f) => f.path));
-    const isNew = (p: string): boolean => !base.hasPath(p) && !base.hasContent(p);
-    for (const { media: f, manifest, open } of published) {
+    const owned = managed.filter((x) => isFile(x.media.path));
+    const base = readBase(rootDir, opts.base, [...present, ...owned.map((x) => x.media)].map((f) => f.path));
+    // No one here vouched for a file of a published page, so its place there does not make it an old one.
+    // Read only when a file's rights are not known, and once.
+    let inPage: ((p: string) => boolean) | undefined;
+    const pagesThen = (): ((p: string) => boolean) => {
+      const known = pagesOfBase(base.textOf(manifestFile), base.files, { mediaRoot, sources });
+      if (!known) notes.push(`${manifestFile} is not JSON in ${opts.base}, so whether a file was part of a published page there is not known. Each of its files counts as an old one.`);
+      return known ?? (() => false);
+    };
+    const counts = (at: string | null): boolean => at === null || !(inPage ??= pagesThen())(at);
+    const isNew = (p: string): boolean => !(base.hasPath(p) && counts(p)) && !base.placesOf(p).some(counts);
+    for (const { media: f, manifest, open } of owned) {
       if (open.length === 0 || !isNew(f.path)) continue;
       add(f.path, "new-file-not-known", `it is new since ${opts.base}, and ${manifest} does not record its ${open.join(" or its ")}. Publish it again from qontinui-studio, which records both for a picture whose terms were reviewed.`);
     }
@@ -219,6 +236,11 @@ export function checkAssets(opts: CheckOptions): CheckResult {
   const shipped = doc.files.filter((f) => tracked.has(f.path) && !f.path.startsWith(sources + "/"));
   for (const p of unreferenced(rootDir, shipped, files, [manifestFile, `${opts.designDir}/compiled.json`])) {
     notes.push(`${p}: no tracked file of this app mentions its name. It may be unused, or its path may be built at run time.`);
+  }
+  if (pages.size > 0) {
+    const all = [...pages.values()].reduce((a, b) => a + b, 0);
+    const where = [...pages].sort(([a], [b]) => (a < b ? -1 : 1)).map(([folder, n]) => `${folder}/ (${n})`);
+    notes.push(`${count(all, "media file is", "media files are")} left out as part of ${count(pages.size, "page", "pages")} that another tool publishes here: ${where.join(", ")}. Nothing is checked about ${all === 1 ? "it" : "them"}.`);
   }
   const everyFile = [...declared, ...managed.map((x) => x.media)];
   const gaps = everyFile.filter((f) => notKnown(f).length > 0).length;

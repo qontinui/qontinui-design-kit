@@ -99,8 +99,12 @@ export function requireDeleted(root: string, missing: readonly string[]): void {
 export interface BaseTree {
   /** Was this path (relative to the app root) in the base? */
   hasPath(path: string): boolean;
-  /** Was this content anywhere in the base, under any name? */
-  hasContent(path: string): boolean;
+  /** Where the base had this content, under any name, relative to the app root; null for a place outside it. */
+  placesOf(path: string): (string | null)[];
+  /** Every file the base had below the app root. */
+  files: string[];
+  /** The text of one of them; null when the base did not have it. */
+  textOf(path: string): string | null;
 }
 
 const BATCH = 200;
@@ -109,22 +113,26 @@ const BATCH = 200;
  * The tree of `ref`, and the identity of each of `paths` in the working tree.
  * The whole repo is read, so a file that moved from another app is not new.
  * Git's own object ids are compared: they need no file contents from the base,
- * which a shallow or a blobless checkout may not hold.
+ * which a shallow or a blobless checkout may not hold. Only `textOf` needs one.
  */
 export function readBase(root: string, ref: string, paths: readonly string[]): BaseTree {
   const cannot = (e: unknown): Error =>
     new Error(`unknown(base-not-resolved): --base ${ref} cannot be read: ${why(e)}. Nothing was compared. In a shallow checkout fetch it first: \`git fetch --no-tags --depth=1 origin <branch>\`.`);
   let prefix: string;
+  let commit: string;
   const basePaths = new Set<string>();
-  const baseContent = new Set<string>();
+  const places = new Map<string, string[]>();
   try {
-    const commit = git(root, ["rev-parse", "--verify", `${ref}^{commit}`]).trim();
+    commit = git(root, ["rev-parse", "--verify", `${ref}^{commit}`]).trim();
     prefix = git(root, ["rev-parse", "--show-prefix"]).replace(/\n$/, "");
     for (const row of git(root, ["ls-tree", "-r", "-z", "--full-tree", commit]).split("\0")) {
       const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(row);
       if (!m) continue;
-      baseContent.add(m[1] as string);
-      basePaths.add(m[2] as string);
+      const [, id, at] = m as unknown as [string, string, string];
+      const known = places.get(id);
+      if (known) known.push(at);
+      else places.set(id, [at]);
+      basePaths.add(at);
     }
   } catch (e) {
     throw cannot(e);
@@ -140,8 +148,18 @@ export function readBase(root: string, ref: string, paths: readonly string[]): B
     }
     out.trim().split("\n").forEach((id, k) => ids.set(batch[k] as string, id));
   }
+  const inApp = (at: string): string | null => (at.startsWith(prefix) ? at.slice(prefix.length) : null);
   return {
     hasPath: (p) => basePaths.has(prefix + p),
-    hasContent: (p) => baseContent.has(ids.get(p) ?? ""),
+    placesOf: (p) => (places.get(ids.get(p) ?? "") ?? []).map(inApp),
+    files: [...basePaths].map(inApp).filter((p) => p !== null),
+    textOf: (p) => {
+      if (!basePaths.has(prefix + p)) return null;
+      try {
+        return git(root, ["cat-file", "blob", `${commit}:${prefix}${p}`]);
+      } catch (e) {
+        throw new Error(`unknown(base-not-resolved): ${p} of --base ${ref} cannot be read: ${why(e)}. Nothing was compared. A clone made with \`--filter\` gets such a file from its remote, so it must reach it.`);
+      }
+    },
   };
 }

@@ -144,7 +144,17 @@ A file is media when its extension is on this closed list, and nothing else is. 
 - **`framework_placed`** lists files a framework requires at a fixed path, such as `src/app/favicon.ico` or `src-tauri/icons/`. Each also has `required_by`, one sentence.
 - **`managed_elsewhere`** lists directories another manifest owns: `{ "directory", "manifest", "format": "qontinui-studio" }`. The kit reads that manifest and copies nothing from it.
 - **`libraries`** lists what ships without a file, an icon library or a hosted font: `kind` (`icons` or `font`), `name`, `used_for`, `origin`, `licence`, `ai_generated` and, for a font, `family`. A font that is loaded from Google Fonts can also say `"provider": "google-fonts"`, the only provider the kit knows. A page that loads the same font from there can then show a sample of it.
-- **`excluded`** lists globs of tracked media that is not part of the look, each with a reason: `test_fixture`, `golden_frame`, `research_output` or `documentation_screenshot`. An exclusion may not hide a file of the media root, because that file ships.
+- **`excluded`** lists globs of tracked media that is not part of the look, each with a reason: `test_fixture`, `golden_frame`, `research_output`, `documentation_screenshot` or `published_page`. An exclusion may not hide a file of the media root, because that file ships.
+
+  `published_page` is for finished pages that another tool publishes into this repo, each with its own styles and its own record of its files, such as launch pages: `{ "glob": "public/*/**", "reason": "published_page" }`. Such a page ships, and the tool changes it without asking, so this reason has rules of its own:
+
+  - It leaves out a folder whose `index.html` the glob matches too. Any other folder is the app's own, and its pictures need entries.
+  - The app root, the media root with everything in it, and a folder that holds the media root are never such a page, whatever the glob.
+  - A link in a page to a directory that holds media is a finding, as it is in the app.
+  - It wins over the other reasons. An entry for a file wins over it, unless the glob of another reason matches that file too: then the manifest contradicts itself and is refused, as without a page.
+  - `compiled.json` does not count these files, so a publish is no drift.
+  - `assets check` names each folder in a note, with the number of files. The rights of these pictures are the other tool's to record. A picture that moves from such a page into the app is new for `--base`, and needs known rights.
+
 - **A repo without an app** has a root `design/assets.json` that says only `{ "schema_version": 1, "apps": "none", "reason": "..." }`. This repo is one.
 
 Inline SVG in components and `data:` URIs are code, and are outside this standard.
@@ -162,7 +172,7 @@ The hash is of the file's bytes, and git may change the line endings of a text f
 
 `compile --check`, `specimen --check` and `index --check` accept a file that git checked out with CRLF.
 
-**`assets check`** prints one line per finding, `<file>: <rule>: <what is wrong and what to do>`. Lines that begin with `note:` never fail it: a shipped file whose name no tracked file mentions, how many files still have facts that are not known, how many font files have no `family` written, each nested app and each submodule whose files were not checked, each link that leads to nothing, and each link to a directory that could not be read in full.
+**`assets check`** prints one line per finding, `<file>: <rule>: <what is wrong and what to do>`. Lines that begin with `note:` never fail it: a shipped file whose name no tracked file mentions, the folders of pages another tool publishes, how many files still have facts that are not known, how many font files have no `family` written, each nested app and each submodule whose files were not checked, each link that leads to nothing, and each link to a directory that could not be read in full.
 
 | rule | what is wrong |
 |---|---|
@@ -183,9 +193,9 @@ The hash is of the file's bytes, and git may change the line endings of a text f
 
 A manifest that cannot be read at all (a path outside the app root, an unknown category, a missing reason, a duplicate path, a missing `identity.logo`) exits 2, in `compile` and `sync` too, with one line per problem.
 
-A tracked file that cannot be found or reached exits 3, unless it was deleted. A sparse checkout leaves files out, and an undeclared picture among them would otherwise pass. The same holds for `init`, and for `compile` when the manifest has `excluded`.
+A tracked file that cannot be found or reached exits 3, unless it was deleted. A sparse checkout leaves files out, and an undeclared picture among them would otherwise pass. The same holds for `init`, and for `compile` when the manifest has an exclusion that it counts (every reason but `published_page`).
 
-**In CI**, `--base <ref>` refuses a file that is new since `<ref>` while its rights are not known, so only files older than the manifest may say `unknown`. New means that neither its path nor its content was anywhere in the base's tree, so a moved file is not new and the first adoption does not fail itself.
+**In CI**, `--base <ref>` refuses a file that is new since `<ref>` while its rights are not known, so only files older than the manifest may say `unknown`. New means that neither its path nor its content was anywhere in the base's tree, so a moved file is not new and the first adoption does not fail itself. A file that the base's manifest left out as part of a published page does not count.
 
 A new picture of a `managed_elsewhere` directory is judged by what the qontinui-studio manifest records: `ai_generated` and the reviewed terms of the image generator (`licence`). Studio writes both for every picture it publishes. It has no field for the origin of a picture that no model made, or for a picture that needs no text alternative, so `--base` never asks for those; they are in the count of facts that are not known. Terms that forbid commercial use are known, but the list of licences has no word for them: the licence reads `unknown`, and `licence_note` says what the terms are.
 
@@ -221,9 +231,9 @@ To try the step by hand, make a copy with `git clone --no-local <path>`. In the 
 
 ## `design/compiled.json`
 
-`compile` writes it beside the source, not in the output directory, and `compile --check` fails when it is missing or stale. It holds the whole look and the whole media list, so a reader of an app needs no other file. It has no date and no kit version, and a list whose order means nothing is sorted, so the same input gives the same bytes. The TypeScript type is `CompiledStyle`.
+`compile` writes it beside the source, not in the output directory, and `compile --check` fails when it is missing or stale. It holds the whole look and every media file the manifest lists, so a reader of an app needs no other file. It has no date and no kit version, and a list whose order means nothing is sorted, so the same input gives the same bytes. The TypeScript type is `CompiledStyle`.
 
-An app without `design/assets.json` gets the file too, with `media_recorded: false`. For a repo that says `"apps": "none"`, `compile` writes no `compiled.json` and says so, and `compile --check` fails if there is one. `compile` counts excluded files with git, so a manifest with `excluded` needs a git checkout. It counts tracked files: run `git add` first and `compile` after it, and compile again after a merge, because two branches that each add an excluded file merge cleanly and leave the count one short.
+An app without `design/assets.json` gets the file too, with `media_recorded: false`. For a repo that says `"apps": "none"`, `compile` writes no `compiled.json` and says so, and `compile --check` fails if there is one. `compile` counts excluded files with git, so a manifest with `excluded` needs a git checkout, unless `published_page` is its only reason. It counts tracked files: run `git add` first and `compile` after it, and compile again after a merge, because two branches that each add an excluded file merge cleanly and leave the count one short.
 
 Every key is always present. A fact that does not apply or that nobody recorded is `null`; only `origin` and `licence` keep the word `unknown`.
 
@@ -239,9 +249,9 @@ Every key is always present. A fact that does not apply or that nobody recorded 
 | `look.main_colours` | the named colours, in the source's order; empty when nobody named any |
 | `look.typefaces` | every `type.family.*` leaf, by path, except those of a part the product does not have (`without`) |
 | `leaves` | every leaf of the source and its imports, and every value the kit needs that the source does not state, by path |
-| `media` | every media file, by path |
+| `media` | every media file the manifest lists, by path |
 | `libraries` | what ships without a file, by name |
-| `excluded` | the number of tracked media files left out, per reason |
+| `excluded` | the number of tracked media files left out, per reason; `published_page` is not in it |
 
 A `state` is `decided`, `in_use` (it ships and nobody decided it; an `authored` leaf without a ref counts as this), `undecided` (there is no value) or `none` (the product has no such part, or nothing that the role is for). A part is as undecided as its least decided leaf, and a leaf that takes its value from another is as undecided as that one. `interface_colours` is every colour except a main colour that is not also a role.
 
@@ -364,8 +374,12 @@ npm run typecheck && npm run lint && npm test
 
 ## Changelog
 
-### Unreleased
+### 0.7.0 (2027-01-02)
 
+Plan `2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it`. A minor bump under 0.x because a command refuses options it accepted before. Every file `compile` writes is unchanged for a manifest that 0.6.0 accepted.
+
+- **`excluded` has the reason `published_page`**, for a finished page that another tool publishes into a repo. Its pictures had to be declared with an origin and a licence that the repo cannot know, and each publish was drift in `compiled.json`.
+- **The to-do list of `assets init` names `provider`** for a hosted font.
 - **`assets check` counts the font files whose `family` is not written**, and `assets init` asks for it. Such a file is listed under no typeface in `compiled.json`, and nothing said so.
 - **`assets` refuses `--out`, `--file` and `--kit-dir`**, which it ignored.
 - New exports: `LIBRARY_KINDS`, `MANAGED_FORMATS` and the types `ExcludeReason`, `LibraryKind`, `Licence` and `ManagedFormat`.

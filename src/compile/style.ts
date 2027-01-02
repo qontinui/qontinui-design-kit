@@ -6,8 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { COMPILED_SCHEMA_VERSION, type CompiledExclusion, type CompiledLibrary, type CompiledMedia, type CompiledStyle, type Placement } from "../assets/compiled-types.js";
+import { exclusionsOf } from "../assets/exclusions.js";
 import { ManifestError } from "../assets/findings.js";
-import { globToRegExp } from "../assets/glob.js";
 import { mediaRootOf, sourcesRoot } from "../assets/layout.js";
 import { contentTypeOf, loadAssets, type ManifestLocation } from "../assets/manifest.js";
 import { readManaged } from "../assets/managed.js";
@@ -51,15 +51,17 @@ function mediaOf(f: AssetFile & Partial<FrameworkPlacedFile>, placement: Placeme
   };
 }
 
-/** How many tracked media files each reason leaves out. A file two globs match counts once, for the first. One that another manifest owns is never left out. */
+/** How many tracked media files each reason leaves out. A file two globs match counts once, for the first. One that another manifest owns is never left out, and a `published_page` is not counted: each publish would change the number. */
 function excludedCounts(doc: AssetsManifest, at: ManifestLocation): CompiledExclusion[] {
-  // Without an exclusion there is nothing to count, so an app that has none compiles outside a git checkout too.
-  if (doc.excluded.length === 0) return [];
-  const { media } = scanApp(at.rootDir, { mediaRoot: mediaRootOf(doc.framework, at), sources: sourcesRoot(at) });
-  const globs = doc.excluded.map((e) => ({ reason: e.reason, re: globToRegExp(e.glob) }));
+  const counted = EXCLUDE_REASONS.filter((r) => r !== "published_page").filter((r) => doc.excluded.some((e) => e.reason === r));
+  // Without one of these there is nothing to count, so such an app compiles outside a git checkout too.
+  if (counted.length === 0) return [];
+  const mediaRoot = mediaRootOf(doc.framework, at);
+  const { files, media } = scanApp(at.rootDir, { mediaRoot, sources: sourcesRoot(at) });
+  const leftOut = exclusionsOf(doc.excluded, files.map((f) => f.path), mediaRoot);
   const own = media.filter((f) => !doc.managed_elsewhere.some((m) => f.path.startsWith(m.directory + "/")));
-  const hits = own.map((f) => globs.find((g) => g.re.test(f.path))?.reason);
-  return EXCLUDE_REASONS.filter((r) => globs.some((g) => g.reason === r)).map((reason) => ({ reason, files: hits.filter((h) => h === reason).length }));
+  const hits = own.map((f) => leftOut(f.path)?.reason);
+  return counted.map((reason) => ({ reason, files: hits.filter((h) => h === reason).length }));
 }
 
 const by = <T>(key: (x: T) => string) => (a: T, b: T): number => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
