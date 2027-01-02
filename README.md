@@ -370,6 +370,7 @@ npm run typecheck && npm run lint && npm test
 - **`assets` refuses `--out`, `--file` and `--kit-dir`**, which it ignored.
 - New exports: `LIBRARY_KINDS`, `MANAGED_FORMATS` and the types `ExcludeReason`, `LibraryKind`, `Licence` and `ManagedFormat`.
 - New type exports for the options and results of the asset functions: `ManifestLocation`, `ParseOptions`, `CheckOptions`, `CheckResult`, `InitOptions`, `InitResult` and `SyncResult`.
+- Every type an exported signature names is now exported too, such as `KitEntry`, `TokenPackage` and `Move`. The model's `Entry` is exported as `ModelEntry` and a leaf's `Source` as `LeafSource`. New value exports beside them: `IMPORT_GROUPS`, `VALUE_TYPES` and `WITHOUT_PARTS`.
 
 ### 0.6.0 (2027-01-02)
 

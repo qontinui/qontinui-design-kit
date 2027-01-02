@@ -3,6 +3,10 @@ export const designKitName = "@qontinui/design-kit";
 
 export { compileSource, driftedOutputs, writeOutputs, OUTPUT_FILES } from "./compile/compile.js";
 export type { CompileOptions, CompileReport, CompileResult } from "./compile/compile.js";
+// The types those name in their fields.
+export type { GroupReport, GroupState, InUseEntry, ProvenanceEntry, SourceCounts, UndeclaredEntry } from "./compile/state.js";
+export type { Entry as ModelEntry, IdentityState } from "./compile/model.js";
+export type { OutOfBand } from "./compile/bands.js";
 // The kit's width and height conditions, compiled per project into conditions.css.
 export { computedLength, conditionsOf, emitConditions, CONDITION_LEAVES } from "./emit/conditions.js";
 export type { ConditionalSource, ConditionsReport, ConditionState } from "./emit/conditions.js";
@@ -40,30 +44,40 @@ export type { InitOptions, InitResult } from "./assets/init.js";
 export { syncAssets } from "./assets/sync.js";
 export type { SyncResult } from "./assets/sync.js";
 export { parseSource } from "./source/parse.js";
-export { SourceError, GROUPS } from "./source/schema.js";
+export { SourceError, GROUPS, IMPORT_GROUPS, VALUE_TYPES, WITHOUT_PARTS } from "./source/schema.js";
 export type { DesignSource, Leaf, GroupName, MainColourSpec, SourceKind } from "./source/schema.js";
+export type { CraftInputs, DeriveSpec, ImportGroup, ImportSpec, Source as LeafSource, ValueType, WithoutKey, WithoutPart } from "./source/schema.js";
 export * as craft from "./craft/arithmetic.js";
 export { loadTokenPackage, tokenLeaves, TOKEN_PACKAGE } from "./adapters/design-tokens.js";
+export type { AdapterResult, LoadContext, TokenPackage } from "./adapters/design-tokens.js";
 
 // Phase 4: the guide, budgets and thresholds, the computed stage, the diff and the class lint.
 export { buildGuide, emitGuide, guideFileName, canonical, atRoot, headingSizes, GUIDE_VERSION } from "./emit/guide.js";
 export type { StyleGuideConfig, StyleRule, StyleConstraint, DesignTokens } from "./emit/guide.js";
+export type { GuideLook } from "./emit/guide.js";
 export { budgetEntries, effectiveBudgets, emitBudgets, emitThresholds, UNDECLARED_IMAGERY_THRESHOLDS } from "./emit/budgets.js";
 export { ANY, BUDGET_REGISTERS, parseBudgetKey } from "./source/budget-key.js";
 export type { BudgetKey, BudgetRegister, Viewport } from "./source/budget-key.js";
 export type { ThresholdEntry } from "./emit/budgets.js";
+export type { BudgetFiles } from "./emit/budgets.js";
 export { checkVersion, stageOf, sourceOf, boundOf, loadEvidence } from "./threshold/stage.js";
 export type { Stage, Evidence, EvidenceRecord } from "./threshold/stage.js";
+export type { Bound, ThresholdSource } from "./threshold/stage.js";
 export { compareBounds, formatMove } from "./diff/diff.js";
+export type { Move } from "./diff/diff.js";
 export { lintText, lintDir } from "./lint/classes.js";
 export type { Finding } from "./lint/classes.js";
+export type { FindingRule } from "./lint/classes.js";
 
 // Phase 5: states as data and the kit slice. Components are exported by name.
 export { defineComponent, STATES, variantsOf } from "./kit/define.js";
 export type { ComponentDef, State } from "./kit/define.js";
 export { CONDITIONS } from "./kit/style.js";
 export type { Condition, Rule } from "./kit/style.js";
+export type { Decls } from "./kit/style.js";
 export { COMPONENTS, PATTERNS, ALL, kitCss, kitTokenContract, tokensOf } from "./kit/registry.js";
+export type { KitEntry } from "./kit/registry.js";
+export type { ComponentStyles } from "./kit/style.js";
 export { Button } from "./kit/button.js";
 export type { ButtonProps } from "./kit/button.js";
 export { TextInput } from "./kit/text-input.js";
