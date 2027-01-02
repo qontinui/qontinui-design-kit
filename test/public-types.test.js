@@ -30,6 +30,9 @@ test("every type a public signature names can be imported", () => {
   const walk = (node, from) => {
     const name = ts.isTypeReferenceNode(node) ? node.typeName : ts.isTypeQueryNode(node) ? node.exprName : ts.isExpressionWithTypeArguments(node) ? node.expression : ts.isImportTypeNode(node) ? node.qualifier : undefined;
     const found = name && checker.getSymbolAtLocation(name);
+    // What cannot be read cannot be checked, so it fails too.
+    if (name && !found) unnameable.add(`an unresolved reference ${name.getText()}, named by ${from}`);
+    if (ts.isImportTypeNode(node) && !node.qualifier) unnameable.add(`a whole module ${node.argument.getText()}, named by ${from}`);
     if (found) {
       const symbol = real(found);
       if (own(symbol) && !(symbol.flags & ts.SymbolFlags.TypeParameter)) {
