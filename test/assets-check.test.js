@@ -534,6 +534,20 @@ test("this repo's own manifest says it has no app", async () => {
   assert.match(lines.join("\n"), /this repo has no app/);
 });
 
+test("check counts the font files whose family is not written", async () => {
+  const font = "public/media/fonts/Inter.woff2";
+  const note = /note: 1 font file has no family written yet, so no typeface finds it\./;
+  await withApp({ files: { [font]: null }, assets: null }, async (app) => {
+    for (const [family, said] of [["unknown", true], ["Inter", false]]) {
+      app.write("design/assets.json", manifest({ files: [entry(font, "fonts", { family })] }));
+      app.add();
+      const r = await app.run("assets", "check");
+      assert.equal(r.code, 0, r.text);
+      assert.equal(note.test(r.text), said, r.text);
+    }
+  });
+});
+
 // ── --base
 
 const UNKNOWN_FACTS = { origin: "unknown", licence: "unknown", ai_generated: null };
@@ -715,6 +729,7 @@ test("init states what the tree shows, and unknown for the rest", async () => {
     assert.deepEqual(doc.excluded, [{ glob: "test-fixtures/**", reason: "test_fixture" }, { glob: "tests/golden/**", reason: "golden_frame" }]);
     assert.deepEqual(doc.libraries, []);
     assert.match(r.text, /to write: title/);
+    assert.match(r.text, /to write: each font file: family/);
     // It never writes over what a person wrote.
     const before = app.read("design/assets.json");
     const again = await app.run("assets", "init");
@@ -756,6 +771,9 @@ test("a word or an option the command does not take is refused, and nothing is w
       [["assets", "check", "--title", "X"], "apply to assets init only"],
       [["compile", "--framework", "next"], "apply to assets init only"],
       [["assets", "sync", "--check"], "assets takes no --check"],
+      [["assets", "check", "--out", "src/design"], "do not apply to assets"],
+      [["assets", "sync", "--file", "x"], "do not apply to assets"],
+      [["assets", "init", "--kit-dir", "x"], "do not apply to assets"],
       [["assets", "init", "--framework", "react"], "--framework react is not known"],
       [["assets", "check", "--base", "--output=x"], "--base needs a value"],
       [["assets", "check", "--base", "-x"], "--base -x is not a git ref"],

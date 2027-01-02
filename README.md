@@ -162,7 +162,7 @@ The hash is of the file's bytes, and git may change the line endings of a text f
 
 `compile --check`, `specimen --check` and `index --check` accept a file that git checked out with CRLF.
 
-**`assets check`** prints one line per finding, `<file>: <rule>: <what is wrong and what to do>`. Lines that begin with `note:` never fail it: a shipped file whose name no tracked file mentions, how many files still have facts that are not known, each nested app and each submodule whose files were not checked, each link that leads to nothing, and each link to a directory that could not be read in full.
+**`assets check`** prints one line per finding, `<file>: <rule>: <what is wrong and what to do>`. Lines that begin with `note:` never fail it: a shipped file whose name no tracked file mentions, how many files still have facts that are not known, how many font files have no `family` written, each nested app and each submodule whose files were not checked, each link that leads to nothing, and each link to a directory that could not be read in full.
 
 | rule | what is wrong |
 |---|---|
@@ -279,7 +279,7 @@ One entry of each list:
 ```
 
 - `stands_in` of a part is set for `in_use` and `undecided`, and `reason` for `none`. `values` holds the logo's path, each colour's CSS, or the family names. `leaves` is empty for the logo.
-- `files` of a typeface are the declared font files of that `family`, and `library` the declared library. With neither, the app ships no file for it. `provider` of a library is `null` when the manifest does not say who hosts it.
+- `files` of a typeface are the declared font files of that `family`, and `library` the declared library. With neither, no shipped font file and no library names the family as the stylesheet spells it. A font file whose `family` is `unknown` is matched to no typeface, and `assets check` says how many there are. `provider` of a library is `null` when the manifest does not say who hosts it.
 - `value` of a leaf has every alias resolved; `css` is its CSS spelling, or `null` for a leaf that has none (a budget, a state contract). `stands_in` is the platform keyword that shows while there is no value.
 - `placement` is `media_root`, `sources` (an original in `design/sources/`, which never ships), `framework_placed` or `managed_elsewhere`. `required_by` is set only for the third and `managed_by` only for the last. The list holds the files of all four.
 
@@ -364,6 +364,12 @@ npm run typecheck && npm run lint && npm test
 
 ## Changelog
 
+### Unreleased
+
+- **`assets check` counts the font files whose `family` is not written**, and `assets init` asks for it. Such a file is listed under no typeface in `compiled.json`, and nothing said so.
+- **`assets` refuses `--out`, `--file` and `--kit-dir`**, which it ignored.
+- New exports: `LIBRARY_KINDS`, `MANAGED_FORMATS` and the types `ExcludeReason`, `LibraryKind`, `Licence` and `ManagedFormat`.
+
 ### 0.6.0 (2027-01-02)
 
 Plan `2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it`, after the first apps adopted 0.5.0. A minor bump under 0.x because `design/compiled.json` changes: run `design-kit compile` once after the upgrade.
@@ -377,7 +383,7 @@ Plan `2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-ov
 
 ### 0.5.0 (2027-01-01)
 
-Plan `2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it`, Phase 1. A minor bump under 0.x because **`compile --check` now fails until `design/compiled.json` is committed**: run `design-kit compile` once after the upgrade. Every output that 0.4.1 wrote is unchanged for a source that uses none of the new keys (compared byte for byte on qontinui-web, qontinui-runner and the runner's `react-ui-bridge` template).
+Plan `2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it`, Phase 1. A minor bump under 0.x because **`compile --check` now fails until `design/compiled.json` is committed**: run `design-kit compile` once after the upgrade. A product that commits the component index also runs `design-kit index` again, because `AppShell`'s description changed and `index --check` reports drift until then. Apart from that index, every output that 0.4.1 wrote is unchanged for a source that uses none of the new keys (compared byte for byte on qontinui-web, qontinui-runner and the runner's `react-ui-bridge` template).
 
 - **`design/assets.json`**, a manifest of an app's media files, and `design-kit assets init`, `sync` and `check`. The JSON Schema and the closed list of media types are in the package under `schema/`.
 - **`design/compiled.json`**, the look and the media of an app in one file, written by `compile` beside the source and compared by `compile --check`.

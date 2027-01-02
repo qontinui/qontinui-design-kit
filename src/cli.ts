@@ -310,7 +310,9 @@ export async function main(argv: string[], out: Out = (s) => process.stdout.writ
         ? `--base does not apply to assets ${assets}`
         : assets !== null && args.check
           ? "assets takes no --check; the command is `assets check`"
-          : null;
+          : assets !== null && (argv.includes("--out") || args.file !== null || args.kitDir !== null)
+            ? "--out, --file and --kit-dir do not apply to assets"
+            : null;
   if (misplaced !== null) {
     out(`design-kit: ${misplaced}\n` + USAGE);
     return 2;

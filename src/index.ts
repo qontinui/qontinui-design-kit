@@ -25,8 +25,8 @@ export type {
 } from "./assets/compiled-types.js";
 export { CATEGORIES, MEDIA_TYPES, MEDIA_TYPE_TABLE } from "./assets/media-types.js";
 export type { Category, MediaType, MediaTypeRow } from "./assets/media-types.js";
-export { ASSETS_SCHEMA_VERSION, EXCLUDE_REASONS, FONT_PROVIDERS, FRAMEWORKS, LICENCE_WORDS, ORIGINS } from "./assets/types.js";
-export type { AssetFile, AssetsDocument, AssetsManifest, Exclusion, FontProvider, Framework, FrameworkPlacedFile, Library, LogoIdentity, ManagedDirectory, NoAppsManifest, Origin } from "./assets/types.js";
+export { ASSETS_SCHEMA_VERSION, EXCLUDE_REASONS, FONT_PROVIDERS, FRAMEWORKS, LIBRARY_KINDS, LICENCE_WORDS, MANAGED_FORMATS, ORIGINS } from "./assets/types.js";
+export type { AssetFile, AssetsDocument, AssetsManifest, ExcludeReason, Exclusion, FontProvider, Framework, FrameworkPlacedFile, Library, LibraryKind, Licence, LogoIdentity, ManagedDirectory, ManagedFormat, NoAppsManifest, Origin } from "./assets/types.js";
 export { ManifestError, formatFinding } from "./assets/findings.js";
 export type { Finding as AssetsFinding } from "./assets/findings.js";
 export { parseAssets } from "./assets/manifest.js";

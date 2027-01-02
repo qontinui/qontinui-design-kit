@@ -226,6 +226,9 @@ export function checkAssets(opts: CheckOptions): CheckResult {
   const unwritten =
     declared.filter((f) => f.used_for === UNKNOWN || f.alt === UNKNOWN).length + managed.filter(({ media: f }) => f.alt === null && f.type !== "font").length;
   if (unwritten > 0) notes.push(`${count(unwritten, "file has", "files have")} no used_for or alt written yet.`);
+  // A typeface finds its file by the family, so an unknown one reads in compiled.json as no file.
+  const unnamed = declared.filter((f) => f.family === UNKNOWN).length;
+  if (unnamed > 0) notes.push(`${count(unnamed, "font file has", "font files have")} no family written yet, so no typeface finds ${unnamed === 1 ? "it" : "them"}.`);
   if (doc.title === UNKNOWN) notes.push(`the product has no title in ${manifestFile}.`);
   return { findings: findings.sort(byFile), notes, media: media.length, noApps: null };
 }

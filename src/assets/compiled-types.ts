@@ -76,7 +76,11 @@ export interface Typeface {
   family: string | null;
   /** The whole CSS stack. */
   value: string | null;
-  /** The declared font files of that family. Empty: this app ships no file for it. */
+  /**
+   * The declared font files of that family. Empty: no shipped font file names
+   * it, because the app ships none, or a font file's family is not written or
+   * is spelled differently.
+   */
   files: string[];
   /** The library that supplies it, by name; null when none is declared. */
   library: string | null;
