@@ -193,6 +193,17 @@ test("aliases resolve to their target's value; a cycle and a dangling alias are 
   }
 });
 
+test("a value that holds a CRLF of its own is no drift right after the compile", async () => {
+  const p = mkProject({ type: { family: { sans: leaf("fontFamily", "Inter,\r\n  sans-serif", "declared") } } });
+  try {
+    assert.equal(await main(["compile", "--root", p.dir], () => {}), 0);
+    assert.ok(fs.readFileSync(path.join(p.outDir, "tokens.css"), "utf8").includes("\r\n"), "the value reaches an output as it is");
+    assert.equal(await main(["compile", "--check", "--root", p.dir], () => {}), 0);
+  } finally {
+    p.cleanup();
+  }
+});
+
 test("compile --check exits 1 after one byte of an output is edited and 0 after a fresh compile", async () => {
   const p = mkProject(declaredSurface);
   const lines = [];
@@ -204,6 +215,10 @@ test("compile --check exits 1 after one byte of an output is edited and 0 after 
     assert.equal(await main(["compile", "--check", ...argv], say), 0);
     const css = path.join(p.outDir, "tokens.css");
     const text = fs.readFileSync(css, "utf8");
+    fs.writeFileSync(css, text.replaceAll("\n", "\r\n"));
+    assert.equal(await main(["compile", "--check", ...argv], say), 0, "git checked the file out with CRLF");
+    fs.writeFileSync(css, text.replace("\n", "\r"));
+    assert.equal(await main(["compile", "--check", ...argv], say), 1, "a lone CR is an edit");
     fs.writeFileSync(css, text.replace("#101014", "#101015"));
     lines.length = 0;
     assert.equal(await main(["compile", "--check", ...argv], say), 1);

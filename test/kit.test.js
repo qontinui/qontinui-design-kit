@@ -252,7 +252,10 @@ test("design-kit specimen writes the file and --check exits 1 after one byte cha
     assert.deepEqual(await run("specimen"), { code: 0, lines: ["design-kit: wrote specimen.html"] });
     assert.deepEqual(await run("specimen", "--check"), { code: 0, lines: ["design-kit: specimen matches a fresh render"] });
     const f = path.join(c.dir, "specimen.html");
-    fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("Save changes", "Save change"));
+    const html = fs.readFileSync(f, "utf8");
+    fs.writeFileSync(f, html.replaceAll("\n", "\r\n"));
+    assert.equal((await run("specimen", "--check")).code, 0, "git checked the file out with CRLF");
+    fs.writeFileSync(f, html.replace("Save changes", "Save change"));
     assert.equal((await run("specimen", "--check")).code, 1);
   } finally {
     c.cleanup();

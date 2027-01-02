@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { KitEntry } from "../kit/registry.js";
 import { tokensOf } from "../kit/registry.js";
+import { sameText } from "../text.js";
 
 export const MARK_START = "<!-- design-kit-index:start -->";
 export const MARK_END = "<!-- design-kit-index:end -->";
@@ -162,5 +163,5 @@ export function applyIndex(file: string, body: string): string {
 export function checkIndex(file: string, body: string): IndexState {
   const sp = span(file);
   if (!sp) return "missing-markers";
-  return file.slice(sp.start, sp.end) === wrap(body) ? "current" : "drift";
+  return sameText(file.slice(sp.start, sp.end), wrap(body)) ? "current" : "drift";
 }

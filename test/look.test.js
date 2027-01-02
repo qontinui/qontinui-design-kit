@@ -107,9 +107,9 @@ test("the look has five parts in one order, and a product that decided nothing s
     r.style.look.parts.map((p) => [p.part, p.state, p.stands_in]),
     [
       ["logo", "undecided", "the product's name as text"],
-      ["main_colours", "undecided", "the browser's own colours"],
+      ["main_colours", "undecided", "the device's own colours"],
       ["typeface", "undecided", "the device's own typeface"],
-      ["interface_colours", "undecided", "the browser's own colours"],
+      ["interface_colours", "undecided", "the device's own colours"],
       ["code_typeface", "undecided", "the device's own code typeface"],
     ],
   );
@@ -194,6 +194,39 @@ test("without says the product has no such part, with the reason, and refuses a 
   refused(withExt({ without: { logo: "x" } }, {}), "design/assets.json, identity.logo");
   refused(withExt({ without: { main_colours: why }, main_colours: named }, { color: brand }), "keep one of the two");
   await assert.rejects(compile(withExt({ without: { code_typeface: why } }, { type: { family: families("declared") } })), /says the product has none, and states type\.family\.mono/);
+});
+
+test("without can name one colour role, and the part is judged by the roles the product has", async () => {
+  const noLink = "The app has no link.";
+  const most = Object.fromEntries(Object.entries(roles("declared")).filter(([n]) => n !== "link"));
+  const r = await compile(withExt({ without: { "color.role.link": noLink } }, { color: { role: most } }));
+  assert.deepEqual([r.part("interface_colours").state, r.part("interface_colours").stands_in, r.part("interface_colours").reason], ["decided", null, null]);
+  assert.deepEqual([r.leaf("color.role.link").state, r.leaf("color.role.link").stands_in, r.leaf("color.role.link").reason], ["none", null, noLink]);
+  const open = await compile({ color: { role: most } });
+  assert.deepEqual([open.part("interface_colours").state, open.part("interface_colours").stands_in], ["undecided", "the device's own colours where none is decided"], "without the sentence nobody decided it");
+  // Nobody has to decide a role the product has nothing for: not in the report, not in tokens.ts, not in the specimen's banner.
+  const said = { link: "color.role.link", type: { family: families("declared") } };
+  const whole = async (ext) => (await compile(withExt(ext, { color: { role: most }, type: said.type }))).report;
+  assert.deepEqual([(await whole({})).identity.state, (await whole({})).undeclared.some((u) => u.path === said.link)], ["undeclared", true]);
+  const settled = await whole({ without: { [said.link]: noLink } });
+  assert.deepEqual([settled.identity.state, settled.undeclared.some((u) => u.path === said.link), settled.identity.system_fallbacks], ["declared", false, [said.link]]);
+
+  const film = "A film has no controls.";
+  // A shade follows its role, also when the source states it as undeclared.
+  const shade = await compile(withExt({ without: { "color.role.control": film } }, { color: { role: { "control-hover": leaf("color", undefined, "undeclared") } } }));
+  assert.deepEqual([shade.leaf("color.role.control-hover").state, shade.leaf("color.role.control-hover").reason], ["none", film]);
+
+  const none = await compile(withExt({ without: Object.fromEntries(ROLES.map((n) => [`color.role.${n}`, n === "link" ? noLink : film])) }, {}));
+  assert.deepEqual([none.part("interface_colours").state, none.part("interface_colours").reason], ["none", `${film} ${noLink}`]);
+
+  refused(withExt({ without: { "color.role.link": "" } }, {}), "without.color.role.link: needs the reason");
+  refused(withExt({ without: { "color.brand": noLink } }, {}), "a single colour role is color.role.<name>");
+  await assert.rejects(compile(withExt({ without: { "color.role.lnk": noLink } }, {})), /without\.color\.role\.lnk: no such colour role; the roles are surface, /);
+  await assert.rejects(compile(withExt({ without: { "color.role.link": noLink } }, { color: { role: roles("declared") } })), /says the product has none, and states color\.role\.link/);
+  await assert.rejects(compile(withExt({ without: { "color.role.link": noLink }, main_colours: [{ path: "color.role.link", name: "Blue", used_for: "Links." }] }, { color: { role: most } })), /also lists color\.role\.link in main_colours/);
+  await assert.rejects(compile(withExt({ without: { "color.role.accent": film }, main_colours: [{ path: "color.role.accent-hover", name: "Blue", used_for: "x" }] }, { color: { role: { "accent-hover": leaf("color", undefined, "undeclared") } } })), /also lists color\.role\.accent-hover in main_colours/);
+  await assert.rejects(compile(withExt({ without: { "color.role.accent": film } }, { color: { role: { "accent-hover": leaf("color", "#123456", "declared") } } })), /says the product has none, and states color\.role\.accent-hover/);
+  await assert.rejects(compile(withExt({ without: { interface_colours: film }, main_colours: [{ path: "color.role.accent", name: "Blue", used_for: "x" }] }, {})), /main_colours lists color\.role\.accent, which is an interface colour/);
 });
 
 test("the specimen says that an identity in use is not decided, and adds nothing to one that is", () => {

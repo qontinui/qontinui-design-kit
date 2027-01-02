@@ -17,7 +17,7 @@ import {
   type MainColourSpec,
   type Source,
   type ValueType,
-  type WithoutPart,
+  type WithoutKey,
 } from "./schema.js";
 import { boundOf } from "../threshold/stage.js";
 import { parseBudgetKey, parseViewport, type Viewport } from "./budget-key.js";
@@ -107,23 +107,23 @@ function parseMainColours(raw: unknown, problems: string[]): MainColourSpec[] | 
   return out;
 }
 
-/** `$extensions.qontinui.without`: the parts of a look this product does not have, each with the reason. */
-function parseWithout(raw: unknown, hasMainColours: boolean, problems: string[]): Partial<Record<WithoutPart, string>> {
+/** `$extensions.qontinui.without`: the parts of a look and the colour roles this product does not have, each with the reason. */
+function parseWithout(raw: unknown, hasMainColours: boolean, problems: string[]): Partial<Record<WithoutKey, string>> {
   if (raw === undefined) return {};
   if (!isObject(raw)) {
     problems.push(`without must be an object of part to reason, for example { "code_typeface": "The product shows no code." }`);
     return {};
   }
-  const out: Partial<Record<WithoutPart, string>> = {};
+  const out: Partial<Record<WithoutKey, string>> = {};
   for (const [part, why] of Object.entries(raw)) {
-    if (!(WITHOUT_PARTS as readonly string[]).includes(part)) {
+    if (!(WITHOUT_PARTS as readonly string[]).includes(part) && !part.startsWith("color.role.")) {
       const hint = part === "logo" ? " (a product without a logo says so in design/assets.json, identity.logo)" : "";
-      problems.push(`without.${part}: unknown part; the parts are ${WITHOUT_PARTS.join(", ")}${hint}`);
+      problems.push(`without.${part}: unknown part; the parts are ${WITHOUT_PARTS.join(", ")}, and a single colour role is color.role.<name>${hint}`);
       continue;
     }
     const reason = text(why);
     if (reason === null) problems.push(`without.${part}: needs the reason, in one sentence`);
-    else out[part as WithoutPart] = reason;
+    else out[part as WithoutKey] = reason;
   }
   if (out.main_colours !== undefined && hasMainColours) problems.push(`without.main_colours: the source also lists main_colours; keep one of the two`);
   return out;

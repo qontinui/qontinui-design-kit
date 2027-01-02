@@ -62,9 +62,9 @@ Two keys beside `name` say what the values alone cannot:
 ```
 
 - `main_colours` is an ordered list of one to six colours. Each has the `path` of a colour leaf or role, a `name` and a `used_for`; an entry without one of them is refused. A source without the list has undecided main colours.
-- `without` says that the product has no such part, and why. The parts are `main_colours`, `typeface`, `interface_colours` and `code_typeface`. A source that says so and still states a value for the part is refused. The logo is stated in `design/assets.json` instead.
+- `without` says that the product has no such part, and why. The parts are `main_colours`, `typeface`, `interface_colours` and `code_typeface`. It can also name one colour role: `"color.role.link": "The app has no link."`. The interface colours are then judged by the other roles. Leave a role undeclared, with a reason, when the app has the thing and nobody gave it one colour. A source that names a part or a role here and still states a value for it is refused. The report then leaves it out of `undeclared` and of `identity.state`; the state of a whole group does not change. The logo is stated in `design/assets.json` instead.
 
-`compile-report.json` and the style guide (under `look`) carry both, and the `in_use` leaves, when a source uses them. Each main colour there has the same `state` as in `design/compiled.json`. The outputs of a source that uses none of the three are unchanged.
+`compile-report.json` carries both, and the `in_use` leaves, when a source uses them. The style guide carries the main colours and the `in_use` leaves, under `look`. Each main colour there has the same `state` as in `design/compiled.json`. The outputs of a source that uses none of the three are unchanged.
 
 An undeclared identity renders as a CSS **system keyword** (`Canvas`, `CanvasText`, `ButtonFace`, `GrayText`, `Highlight`, `system-ui`, ...) plus state deltas (`color-mix(in oklab, CanvasText 8%, Canvas)`). Those are the browser's values, not a palette the fleet chose. The report says `identity.state: "undeclared"` and lists the roles that fell back.
 
@@ -140,10 +140,10 @@ A file is media when its extension is on this closed list, and nothing else is. 
 ```
 
 - **A file** has `path`, `category`, `title`, `used_for` (one plain sentence), `alt` or `"decorative": true`, `sha256`, `bytes`, `origin` (`created`, `generated`, `licensed`, `vendored`, `unknown`), `licence` (`own`, an SPDX id, `commercial` with a `licence_note`, or `unknown`) and `ai_generated` (`true`, `false`, or `null` for not known). `role`, `source` and `licence_file` (the licence text that travels with it) are optional. A font has a `family`, as the stylesheet spells it, and neither `alt` nor `decorative`. `title`, `used_for`, `alt` and `family` may say `unknown`.
-- **`identity.logo`** is required: the path of a declared file, or `"undecided"` with `stands_in` (what shows instead), or `"none"` with a `reason`.
+- **`identity.logo`** is required: the path of a declared file, or `"undecided"` with `stands_in` (what shows instead), or `"none"` with a `reason`. A named logo counts as decided. When it ships and nobody decided it, add `"state": "in_use"`.
 - **`framework_placed`** lists files a framework requires at a fixed path, such as `src/app/favicon.ico` or `src-tauri/icons/`. Each also has `required_by`, one sentence.
 - **`managed_elsewhere`** lists directories another manifest owns: `{ "directory", "manifest", "format": "qontinui-studio" }`. The kit reads that manifest and copies nothing from it.
-- **`libraries`** lists what ships without a file, an icon library or a hosted font: `kind` (`icons` or `font`), `name`, `used_for`, `origin`, `licence`, `ai_generated` and, for a font, `family`.
+- **`libraries`** lists what ships without a file, an icon library or a hosted font: `kind` (`icons` or `font`), `name`, `used_for`, `origin`, `licence`, `ai_generated` and, for a font, `family`. A font that is loaded from Google Fonts can also say `"provider": "google-fonts"`, the only provider the kit knows. A page that loads the same font from there can then show a sample of it.
 - **`excluded`** lists globs of tracked media that is not part of the look, each with a reason: `test_fixture`, `golden_frame`, `research_output` or `documentation_screenshot`. An exclusion may not hide a file of the media root, because that file ships.
 - **A repo without an app** has a root `design/assets.json` that says only `{ "schema_version": 1, "apps": "none", "reason": "..." }`. This repo is one.
 
@@ -159,6 +159,8 @@ The hash is of the file's bytes, and git may change the line endings of a text f
 *.svg -text
 **/video/**/*.json -text
 ```
+
+`compile --check`, `specimen --check` and `index --check` accept a file that git checked out with CRLF.
 
 **`assets check`** prints one line per finding, `<file>: <rule>: <what is wrong and what to do>`. Lines that begin with `note:` never fail it: a shipped file whose name no tracked file mentions, how many files still have facts that are not known, each nested app and each submodule whose files were not checked, each link that leads to nothing, and each link to a directory that could not be read in full.
 
@@ -241,7 +243,7 @@ Every key is always present. A fact that does not apply or that nobody recorded 
 | `libraries` | what ships without a file, by name |
 | `excluded` | the number of tracked media files left out, per reason |
 
-A `state` is `decided`, `in_use` (it ships and nobody decided it; an `authored` leaf without a ref counts as this), `undecided` (there is no value) or `none` (the product has no such part). A part is as undecided as its least decided leaf, and a leaf that takes its value from another is as undecided as that one. `interface_colours` is every colour except a main colour that is not also a role.
+A `state` is `decided`, `in_use` (it ships and nobody decided it; an `authored` leaf without a ref counts as this), `undecided` (there is no value) or `none` (the product has no such part, or nothing that the role is for). A part is as undecided as its least decided leaf, and a leaf that takes its value from another is as undecided as that one. `interface_colours` is every colour except a main colour that is not also a role.
 
 One entry of each list:
 
@@ -270,14 +272,14 @@ One entry of each list:
     }
   ],
   "libraries": [
-    { "kind": "font", "name": "Geist", "used_for": "All text.", "origin": "vendored", "licence": "OFL-1.1", "licence_note": null, "ai_generated": false, "family": "Geist" }
+    { "kind": "font", "name": "Geist", "used_for": "All text.", "origin": "vendored", "licence": "OFL-1.1", "licence_note": null, "ai_generated": false, "family": "Geist", "provider": "google-fonts" }
   ],
   "excluded": [{ "reason": "test_fixture", "files": 12 }]
 }
 ```
 
 - `stands_in` of a part is set for `in_use` and `undecided`, and `reason` for `none`. `values` holds the logo's path, each colour's CSS, or the family names. `leaves` is empty for the logo.
-- `files` of a typeface are the declared font files of that `family`, and `library` the declared library. With neither, the app ships no file for it.
+- `files` of a typeface are the declared font files of that `family`, and `library` the declared library. With neither, the app ships no file for it. `provider` of a library is `null` when the manifest does not say who hosts it.
 - `value` of a leaf has every alias resolved; `css` is its CSS spelling, or `null` for a leaf that has none (a budget, a state contract). `stands_in` is the platform keyword that shows while there is no value.
 - `placement` is `media_root`, `sources` (an original in `design/sources/`, which never ships), `framework_placed` or `managed_elsewhere`. `required_by` is set only for the third and `managed_by` only for the last. The list holds the files of all four.
 
@@ -361,6 +363,17 @@ npm run typecheck && npm run lint && npm test
 `npm test` builds `dist/` first. The adapter tests build `@qontinui/design-tokens` at `415be45` from a clone of `$DESIGN_TOKENS_REPO` (a sibling `../qontinui-design-tokens` checkout, else GitHub) into `.dk-cache/`.
 
 ## Changelog
+
+### 0.6.0 (2027-01-02)
+
+Plan `2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it`, after the first apps adopted 0.5.0. A minor bump under 0.x because `design/compiled.json` changes: run `design-kit compile` once after the upgrade.
+
+- **A hosted font can name its `provider`** in `libraries` of `design/assets.json`. The one value is `google-fonts`. `compiled.json` carries it, or `null`.
+- **`without` can name one colour role** (`color.role.link`). An app without a link read "interface colours: undecided", although every colour it shows was known. What `without` names is left out of the report's `undeclared` and `identity.state`, of the same two in `tokens.ts`, and of the specimen's banner.
+- **A logo can be in use without being decided**: `"identity": { "logo": "<path>", "state": "in_use" }`. Every named logo read as decided, also one that nobody had decided.
+- **The words for undecided colours are true for every kind of app.** They said "the browser's own colours", also for a phone app. They now say "the device's own colours".
+- **A checkout with CRLF line endings is no drift.** On Windows with `core.autocrlf=true`, `compile --check` reported every output.
+- New exports: `FONT_PROVIDERS` and the type `FontProvider`.
 
 ### 0.5.0 (2027-01-01)
 

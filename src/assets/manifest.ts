@@ -14,6 +14,7 @@ import { SPDX_IDS } from "./spdx.js";
 import {
   ASSETS_SCHEMA_VERSION,
   EXCLUDE_REASONS,
+  FONT_PROVIDERS,
   FRAMEWORKS,
   LIBRARY_KINDS,
   LICENCE_WORDS,
@@ -213,15 +214,19 @@ class Reader {
 
   identity(o: Json): LogoIdentity {
     const id = o["identity"];
-    const help = `Write the logo's path, or "undecided" with stands_in (what shows instead), or "none" with a reason.`;
+    const help = `Write the logo's path (with "state": "in_use" when it ships and nobody decided it), or "undecided" with stands_in (what shows instead), or "none" with a reason.`;
     if (!isObject(id) || typeof id["logo"] !== "string" || id["logo"].trim() === "") {
       this.add("missing-logo", `identity.logo is missing. ${help}`);
       return { logo: "none", reason: "" };
     }
-    this.keys(id, ["logo", "stands_in", "reason"], "identity");
+    this.keys(id, ["logo", "state", "stands_in", "reason"], "identity");
     const logo = id["logo"].trim();
     const standsIn = this.optionalText(id, "stands_in", "identity");
     const reason = this.optionalText(id, "reason", "identity");
+    const state = id["state"];
+    if (state !== undefined && (logo === "undecided" || logo === "none")) this.add("bad-value", `identity.state belongs to a logo that is named. Remove it.`);
+    else if (state !== undefined && state !== "in_use") this.add("bad-value", `identity.state is ${JSON.stringify(state)}. The one value is "in_use": the logo ships, and nobody decided it. Leave it out of a decided logo.`);
+    else if (state !== undefined && logo.startsWith("design/sources/")) this.add("bad-value", `identity.state says that the logo ${logo} is in use, and nothing in design/sources/ ships. Name the file that ships.`);
     if (logo === "undecided") {
       if (standsIn === undefined) this.add("missing-reason", `identity.logo is "undecided" without stands_in. Write what shows instead of a logo, for example "The name as text".`);
       if (reason !== undefined) this.add("bad-value", `identity.reason belongs to "none". An undecided logo has stands_in.`);
@@ -233,7 +238,7 @@ class Reader {
       return { logo, reason: reason ?? "" };
     }
     if (standsIn !== undefined || reason !== undefined) this.add("bad-value", `identity names the logo ${logo} and also has ${standsIn !== undefined ? "stands_in" : "reason"}. Remove it.`);
-    return { logo };
+    return state === "in_use" ? { logo, state } : { logo };
   }
 }
 
@@ -296,14 +301,16 @@ export function parseAssets(raw: unknown, opts: ParseOptions = {}): AssetsDocume
   });
 
   const libraries = r.list(raw, "libraries").map(({ entry, at }): Library => {
-    r.keys(entry, ["kind", "name", "used_for", "origin", "licence", "licence_note", "ai_generated", "family"], at);
+    r.keys(entry, ["kind", "name", "used_for", "origin", "licence", "licence_note", "ai_generated", "family", "provider"], at);
     const name = r.text(entry, "name", at);
     const label = name === "" ? at : `the library ${name}`;
     const kind = r.choice(entry, "kind", LIBRARY_KINDS, label);
     const family = r.optionalText(entry, "family", label);
     if (kind === "font" && entry["family"] === undefined) r.add("missing-field", `${label} is a font and has no family. Write the family's name as the stylesheet spells it.`);
     if (kind !== "font" && entry["family"] !== undefined) r.add("bad-value", `${label} has a family, and only a font has one. Remove it.`);
-    return { kind, name, used_for: r.text(entry, "used_for", label), ...r.rights(entry, label), ...(family !== undefined ? { family } : {}) };
+    const provider = entry["provider"] === undefined ? undefined : r.choice(entry, "provider", FONT_PROVIDERS, label);
+    if (kind !== "font" && provider !== undefined) r.add("bad-value", `${label} has a provider, and only a font has one. Remove it.`);
+    return { kind, name, used_for: r.text(entry, "used_for", label), ...r.rights(entry, label), ...(family !== undefined ? { family } : {}), ...(provider !== undefined ? { provider } : {}) };
   });
 
   const excluded = r.list(raw, "excluded").map(({ entry, at }): Exclusion => {

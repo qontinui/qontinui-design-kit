@@ -15,7 +15,7 @@
  */
 import type { GroupName } from "../source/schema.js";
 import type { Category, MediaType } from "./media-types.js";
-import type { ExcludeReason, Framework, Licence, LibraryKind, Origin } from "./types.js";
+import type { ExcludeReason, FontProvider, Framework, Licence, LibraryKind, Origin } from "./types.js";
 
 export const COMPILED_SCHEMA_VERSION = 1;
 
@@ -148,6 +148,8 @@ export interface CompiledLibrary {
   licence_note: string | null;
   ai_generated: boolean | null;
   family: string | null;
+  /** Who hosts the font; null when the manifest does not say. */
+  provider: FontProvider | null;
 }
 
 export interface CompiledExclusion {

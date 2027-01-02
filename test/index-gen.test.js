@@ -149,6 +149,7 @@ test("checkIndex distinguishes current, drift and missing markers", () => {
   const body = "## x\n";
   const file = applyIndex("# T\n", body);
   assert.equal(checkIndex(file, body), "current");
+  assert.equal(checkIndex(file.replaceAll("\n", "\r\n"), body), "current", "git checked the file out with CRLF");
   assert.equal(checkIndex(file, "## y\n"), "drift");
   assert.equal(checkIndex("# T\n", body), "missing-markers");
   assert.equal(checkIndex(`${MARK_END}\n${MARK_START}\n`, body), "missing-markers", "reversed markers are not a block");

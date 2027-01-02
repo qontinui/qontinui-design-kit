@@ -47,7 +47,7 @@ const app = (over = {}) => ({
     managed_elsewhere: [{ directory: "public/image-slots", manifest: STUDIO, format: "qontinui-studio" }],
     libraries: [
       { kind: "icons", name: "lucide", used_for: "The icons of the console.", origin: "vendored", licence: "ISC", ai_generated: false },
-      { kind: "font", name: "Geist Mono", family: "Geist Mono", used_for: "Code.", origin: "vendored", licence: "OFL-1.1", ai_generated: false },
+      { kind: "font", name: "Geist Mono", family: "Geist Mono", provider: "google-fonts", used_for: "Code.", origin: "vendored", licence: "OFL-1.1", ai_generated: false },
     ],
     excluded: [{ glob: "test/**", reason: "test_fixture" }, { glob: "docs/**", reason: "documentation_screenshot" }],
   }),
@@ -84,7 +84,7 @@ test("compile writes the look and the media beside the source, and compile --che
       [INTER[0], "media_root"],
       ["src-tauri/icons/icon.png", "framework_placed"],
     ]);
-    assert.deepEqual(c.libraries.map((l) => l.name), ["Geist Mono", "lucide"]);
+    assert.deepEqual(c.libraries.map((l) => [l.name, l.provider]), [["Geist Mono", "google-fonts"], ["lucide", null]]);
     assert.deepEqual(c.excluded, [{ reason: "test_fixture", files: 2 }, { reason: "documentation_screenshot", files: 0 }]);
   });
 });
@@ -187,6 +187,11 @@ test("compile --check fails when compiled.json is stale or missing, and says whi
     await a.run("compile");
     assert.equal((await a.run("compile", "--check")).code, 0);
 
+    // Git may check the file out with CRLF. That is no drift.
+    const file = path.join(a.dir, COMPILED);
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll("\n", "\r\n"));
+    assert.equal((await a.run("compile", "--check")).code, 0);
+
     // A change of the studio manifest alone makes it stale too.
     a.write(STUDIO, { ...studio, slots: { ...studio.slots, "home.hero": { ...studio.slots["home.hero"], binding: { alt_text: "Another text" } } } });
     assert.equal((await a.run("compile", "--check")).code, 1);
@@ -205,6 +210,14 @@ test("an app without a manifest still records its look, and says that its media 
     assert.deepEqual([c.media_recorded, c.title, c.framework, c.media, c.libraries, c.excluded], [false, null, null, [], [], []]);
     assert.deepEqual([c.look.parts[0].state, c.look.parts[0].stands_in], ["undecided", "the product's name as text"]);
     assert.deepEqual(c.look.typefaces.map((t) => [t.files, t.library]), [[[], null], [[], null]], "no font file, and it says so");
+  });
+});
+
+test("a logo in use that nobody decided says so, and keeps its path", async () => {
+  const base = app();
+  await withApp({ ...base, assets: { ...base.assets, identity: { logo: LOGO, state: "in_use" } } }, async (a) => {
+    await a.run("compile");
+    assert.deepEqual(a.readJson(COMPILED).look.parts[0], { part: "logo", name: "Logo", state: "in_use", values: [LOGO], leaves: [], stands_in: "the logo in use today", reason: null });
   });
 });
 

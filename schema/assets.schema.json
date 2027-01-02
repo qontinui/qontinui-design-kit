@@ -64,7 +64,7 @@
         "description": "The kind of app; it decides where the media root is."
       },
       "identity": {
-        "description": "The product's logo: a declared path, undecided with what stands in, or none with the reason.",
+        "description": "The product's logo: a declared path, with a state when nobody decided it; undecided with what stands in; or none with the reason.",
         "oneOf": [
           {
             "type": "object",
@@ -88,6 +88,45 @@
                     }
                   }
                 ]
+              }
+            },
+            "patternProperties": {
+              "^\\$": {}
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "logo",
+              "state"
+            ],
+            "properties": {
+              "logo": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\]+(?:/[^/\\\\]+)*$",
+                    "description": "A path relative to the app root, with / between its parts. It never leaves the app root."
+                  },
+                  {
+                    "not": {
+                      "enum": [
+                        "undecided",
+                        "none"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "pattern": "^design/sources/"
+                    }
+                  }
+                ]
+              },
+              "state": {
+                "const": "in_use",
+                "description": "The logo ships, and nobody decided it. Leave it out of a decided logo."
               }
             },
             "patternProperties": {
@@ -608,6 +647,12 @@
               "type": "string",
               "pattern": "\\S",
               "description": "The font's family name."
+            },
+            "provider": {
+              "enum": [
+                "google-fonts"
+              ],
+              "description": "Who hosts the font. Leave it out when it is none of these."
             }
           },
           "patternProperties": {
@@ -650,8 +695,17 @@
               },
               "else": {
                 "not": {
-                  "required": [
-                    "family"
+                  "anyOf": [
+                    {
+                      "required": [
+                        "family"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "provider"
+                      ]
+                    }
                   ]
                 }
               }

@@ -115,6 +115,8 @@ export const MAX_MAIN_COLOURS = 6;
 /** The parts of a look a source may say the product does not have (`$extensions.qontinui.without`). The logo is stated in `assets.json`. */
 export const WITHOUT_PARTS = ["main_colours", "typeface", "interface_colours", "code_typeface"] as const;
 export type WithoutPart = (typeof WITHOUT_PARTS)[number];
+/** A key of `without`: a whole part, or one colour role, for an app that has buttons and no link. */
+export type WithoutKey = WithoutPart | `color.role.${string}`;
 
 export interface DesignSource {
   name: string;
@@ -122,8 +124,8 @@ export interface DesignSource {
   craft: CraftInputs;
   /** The product's main colours, in order; null when the source has no list, which leaves them undecided. */
   mainColours: MainColourSpec[] | null;
-  /** The parts this product does not have, each with the reason. */
-  without: Partial<Record<WithoutPart, string>>;
+  /** The parts and the colour roles this product does not have, each with the reason. */
+  without: Partial<Record<WithoutKey, string>>;
   leaves: Leaf[];
 }
 

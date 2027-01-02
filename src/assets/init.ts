@@ -193,7 +193,7 @@ export function initAssets(opts: InitOptions): InitResult {
     placed: inPlaced.length,
     next: [
       ...(title === UNKNOWN ? ["title: the product's name as a person reads it"] : []),
-      "identity.logo: the logo's path, if the product has decided on one",
+      'identity.logo: the logo\'s path, if the product has one; with "state": "in_use" when nobody decided it',
       ...(paths.length > 0 ? ["each file: used_for, alt or decorative, origin, licence and ai_generated, where a commit or a licence file shows them"] : []),
       "libraries: each icon library and each hosted font the app loads",
     ],

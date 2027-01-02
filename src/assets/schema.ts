@@ -11,7 +11,7 @@
  * allow, and a logo that is not declared.
  */
 import { CATEGORIES, MEDIA_TYPE_TABLE } from "./media-types.js";
-import { ASSETS_SCHEMA_VERSION, EXCLUDE_REASONS, FRAMEWORKS, LIBRARY_KINDS, MANAGED_FORMATS, ORIGINS } from "./types.js";
+import { ASSETS_SCHEMA_VERSION, EXCLUDE_REASONS, FONT_PROVIDERS, FRAMEWORKS, LIBRARY_KINDS, MANAGED_FORMATS, ORIGINS } from "./types.js";
 
 type Json = Record<string, unknown>;
 
@@ -87,9 +87,13 @@ export function assetsSchema(): Json {
     title: text("The product's name as a person reads it, or unknown."),
     framework: word(FRAMEWORKS, "The kind of app; it decides where the media root is."),
     identity: {
-      description: "The product's logo: a declared path, undecided with what stands in, or none with the reason.",
+      description: "The product's logo: a declared path, with a state when nobody decided it; undecided with what stands in; or none with the reason.",
       oneOf: [
         object(["logo"], { logo: { allOf: [PATH, { not: { enum: ["undecided", "none"] } }] } }),
+        object(["logo", "state"], {
+          logo: { allOf: [PATH, { not: { enum: ["undecided", "none"] } }, { not: { pattern: "^design/sources/" } }] },
+          state: { const: "in_use", description: "The logo ships, and nobody decided it. Leave it out of a decided logo." },
+        }),
         object(["logo", "stands_in"], { logo: { const: "undecided" }, stands_in: text("What shows instead, for example: The name as text.") }),
         object(["logo", "reason"], { logo: { const: "none" }, reason: text("Why the product has no logo.") }),
       ],
@@ -103,8 +107,8 @@ export function assetsSchema(): Json {
     libraries: list(
       object(
         ["kind", "name", "used_for", "origin", "licence", "ai_generated"],
-        { kind: word(LIBRARY_KINDS, "An icon library or a hosted font."), name: text("The library's name."), used_for: text("One plain sentence, or unknown."), ...RIGHTS, family: text("The font's family name.") },
-        { allOf: [COMMERCIAL, { if: { properties: { kind: { const: "font" } }, required: ["kind"] }, then: { required: ["family"] }, else: { not: { required: ["family"] } } }] },
+        { kind: word(LIBRARY_KINDS, "An icon library or a hosted font."), name: text("The library's name."), used_for: text("One plain sentence, or unknown."), ...RIGHTS, family: text("The font's family name."), provider: word(FONT_PROVIDERS, "Who hosts the font. Leave it out when it is none of these.") },
+        { allOf: [COMMERCIAL, { if: { properties: { kind: { const: "font" } }, required: ["kind"] }, then: { required: ["family"] }, else: { not: { anyOf: [{ required: ["family"] }, { required: ["provider"] }] } } }] },
       ),
       "What ships without a file.",
     ),

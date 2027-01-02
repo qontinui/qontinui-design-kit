@@ -13,7 +13,7 @@ export interface SpecimenInput {
   tokensCss: string;
   /** The compiled entries, for the design-system board. */
   entries: Entry[];
-  /** `declared` unless an identity role rendered as a platform keyword (plan D3), or ships undecided (`in_use`). */
+  /** `declared` unless an identity role that the source's `without` does not name rendered as a platform keyword (plan D3), or one ships undecided (`in_use`). */
   identity: IdentityState;
   /** Override the kit stylesheet (the seeded-violation tests remove a rule from a copy). */
   kitCss?: string;

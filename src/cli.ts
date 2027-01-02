@@ -15,6 +15,7 @@ import { isUrlTarget } from "./door/inject.js";
 import { lintDir } from "./lint/classes.js";
 import { parseSource } from "./source/parse.js";
 import { SourceError, GROUPS } from "./source/schema.js";
+import { sameText } from "./text.js";
 
 const USAGE = `design-kit <command> [options]
 
@@ -503,7 +504,7 @@ async function specimenCommand(args: Args, out: Out): Promise<number> {
   const html = generateSpecimen({ tokensCss: outputs["tokens.css"] as string, entries, identity: report.identity.state });
   const file = path.resolve(args.root, args.file ?? "specimen.html");
   if (args.check) {
-    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== html) {
+    if (!fs.existsSync(file) || !sameText(fs.readFileSync(file, "utf8"), html)) {
       out(`design-kit: ${path.relative(args.root, file)} differs from a fresh specimen (run \`design-kit specimen\`)`);
       return 1;
     }

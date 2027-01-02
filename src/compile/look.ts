@@ -15,13 +15,13 @@ import {
   type MainColour,
   type Typeface,
 } from "../assets/compiled-types.js";
-import { isColourPath, sourceSpelling, type DesignSource, type Leaf, type WithoutPart } from "../source/schema.js";
+import { isColourPath, sourceSpelling, type DesignSource, type Leaf, type WithoutKey, type WithoutPart } from "../source/schema.js";
 import { aliasTarget } from "../source/value.js";
 import type { Entry } from "./model.js";
 import { COLOR_ROLES } from "./roles.js";
 import type { UndeclaredEntry } from "./state.js";
 
-const isRole = (path: string): boolean => path.startsWith("color.role.");
+const isRole = (path: string): path is `color.role.${string}` => path.startsWith("color.role.");
 const isFamily = (path: string): boolean => path === "type.family" || path.startsWith("type.family.");
 /** The families a product sets code in. Every other family is its typeface. */
 const CODE_FAMILIES = ["type.family.mono", "type.family.code"];
@@ -36,6 +36,19 @@ function partOf(path: string, main: ReadonlySet<string>): WithoutPart | null {
   if (isColourPath(path)) return main.has(path) && !isRole(path) ? "main_colours" : "interface_colours";
   if (isFamily(path)) return CODE_FAMILIES.some((p) => path === p || path.startsWith(p + ".")) ? "code_typeface" : "typeface";
   return null;
+}
+
+/** A role and its `-hover` and `-active` shades: who has no button has no hovered button. */
+const baseRole = (path: string): string => path.replace(/-(hover|active)$/, "");
+
+/** Why the product has nothing that this path is for, or undefined when the source does not say so. */
+export function absenceOf(source: Pick<DesignSource, "mainColours" | "without">): (path: string) => string | undefined {
+  const main = new Set((source.mainColours ?? []).map((c) => c.path));
+  return (path) => {
+    const role = baseRole(path);
+    const part = partOf(path, main);
+    return (isRole(role) ? source.without[role] : undefined) ?? (part === null ? undefined : source.without[part]);
+  };
 }
 
 /**
@@ -57,9 +70,17 @@ export function checkLook(source: Pick<DesignSource, "mainColours" | "without">,
     if (byEntry.has(c.path) && type !== "color") problems.push(`main_colours: ${c.path} is ${type ?? "untyped"}, not a colour`);
   }
   const main = new Set((source.mainColours ?? []).map((c) => c.path));
-  for (const part of Object.keys(source.without) as WithoutPart[]) {
-    const stated = leaves.filter((l) => l.source.kind !== "undeclared" && partOf(l.path, main) === part).map((l) => l.path);
+  for (const part of Object.keys(source.without) as WithoutKey[]) {
+    if (isRole(part)) {
+      if (!roles.has(part)) problems.push(`without.${part}: no such colour role; the roles are ${COLOR_ROLES.map((r) => r.name).join(", ")}`);
+      const listed = [...main].find((p) => baseRole(p) === part);
+      if (listed !== undefined) problems.push(`without.${part}: the source also lists ${listed} in main_colours; keep one of the two`);
+    }
+    const stated = leaves.filter((l) => l.source.kind !== "undeclared" && (baseRole(l.path) === part || partOf(l.path, main) === part)).map((l) => l.path);
     if (stated.length > 0) problems.push(`without.${part}: the source says the product has none, and states ${stated.slice(0, 3).join(", ")}${stated.length > 3 ? ` and ${stated.length - 3} more` : ""}`);
+  }
+  if (source.without.interface_colours !== undefined) {
+    for (const p of main) if (isRole(p)) problems.push(`without.interface_colours: main_colours lists ${p}, which is an interface colour; keep one of the two`);
   }
   return problems;
 }
@@ -147,15 +168,11 @@ function followed(leaf: Leaf, byLeaf: ReadonlyMap<string, Leaf>): unknown {
 /** Every leaf, and every value the kit needs that the source does not state, with its state. */
 function compiledLeaves(input: LeafInput): CompiledLeaf[] {
   const { source, leaves, entries, undeclared } = input;
-  const main = new Set((source.mainColours ?? []).map((c) => c.path));
   const byEntry = new Map(entries.map((e) => [e.path, e]));
   const byLeaf = new Map(leaves.map((l) => [l.path, l]));
   const why = new Map(undeclared.map((u) => [u.path, u.reason]));
   const stateOf = leafStates(leaves);
-  const without = (path: string): string | undefined => {
-    const part = partOf(path, main);
-    return part === null ? undefined : source.without[part];
-  };
+  const without = absenceOf(source);
   const noValue = (path: string, group: CompiledLeaf["group"], type: string | null): CompiledLeaf => {
     const absent = without(path);
     const shown = byEntry.get(path);
@@ -186,8 +203,10 @@ function compiledLeaves(input: LeafInput): CompiledLeaf[] {
       reason: null,
     };
   });
-  for (const u of undeclared) {
-    if (!byLeaf.has(u.path)) out.push(noValue(u.path, u.path.split(".")[0] as CompiledLeaf["group"], null));
+  // What the source does not state: every undeclared value, and every role the product does not have.
+  const fellBack = entries.filter((e) => e.origin === "system-fallback" && baseRole(e.path) === e.path).map((e) => e.path);
+  for (const p of new Set([...undeclared.map((u) => u.path), ...fellBack])) {
+    if (!byLeaf.has(p)) out.push(noValue(p, p.split(".")[0] as CompiledLeaf["group"], null));
   }
   return out.sort(byPath);
 }
@@ -218,10 +237,10 @@ function standsIn(part: LookPartId, state: LookState, leaves: readonly CompiledL
     }
     case "interface_colours":
       if (state === "in_use") return "the colours in use today";
-      return some ? "the browser's own colours where none is decided" : "the browser's own colours";
+      return some ? "the device's own colours where none is decided" : "the device's own colours";
     default:
       if (state === "in_use") return "the colours in use today";
-      return interfaceHasValues ? "the interface colours" : "the browser's own colours";
+      return interfaceHasValues ? "the interface colours" : "the device's own colours";
   }
 }
 
@@ -231,6 +250,7 @@ function logoPart(name: string, identity: LogoIdentity | null): LookPart {
   if (identity === null) return say("undecided", [], "the product's name as text", null);
   if (identity.logo === "undecided") return say("undecided", [], identity.stands_in ?? null, null);
   if (identity.logo === "none") return say("none", [], null, identity.reason ?? null);
+  if (identity.state === "in_use") return say("in_use", [identity.logo], "the logo in use today", null);
   return say("decided", [identity.logo], null, null);
 }
 
@@ -260,7 +280,8 @@ export function lookOf(input: LookInput): Pick<CompiledStyle, "look" | "leaves">
       values: isType ? [...new Set(css.map(firstFamily))] : css,
       leaves: own.map((l) => l.path),
       stands_in: standsIn(part, state, own, interfaceHasValues),
-      reason: null,
+      // Every colour role is one the product does not have, each with its own reason.
+      reason: state === "none" ? [...new Set(own.map((l) => l.reason))].join(" ") : null,
     };
   });
 

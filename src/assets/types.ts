@@ -47,6 +47,10 @@ export type ManagedFormat = (typeof MANAGED_FORMATS)[number];
 export const LIBRARY_KINDS = ["icons", "font"] as const;
 export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 
+/** Where a hosted font is loaded from, when a reader can rely on getting the same font there. */
+export const FONT_PROVIDERS = ["google-fonts"] as const;
+export type FontProvider = (typeof FONT_PROVIDERS)[number];
+
 /** One media file. */
 export interface AssetFile {
   path: string;
@@ -101,6 +105,8 @@ export interface Library {
   ai_generated: boolean | null;
   /** The family name. Required on a font, refused on anything else. */
   family?: string;
+  /** Who hosts the font. Optional on a font, refused on anything else. */
+  provider?: FontProvider;
 }
 
 export interface Exclusion {
@@ -110,13 +116,14 @@ export interface Exclusion {
 }
 
 /**
- * The product's logo: the path of a declared file; or `undecided`, with what
- * stands in for it; or `none`, with the reason.
+ * The product's logo: the path of a declared file, with `state` when it ships
+ * and nobody decided it; or `undecided`, with what stands in for it; or `none`,
+ * with the reason.
  */
 export type LogoIdentity =
-  | { logo: string; stands_in?: undefined; reason?: undefined }
-  | { logo: "undecided"; stands_in: string; reason?: undefined }
-  | { logo: "none"; reason: string; stands_in?: undefined };
+  | { logo: string; state?: "in_use"; stands_in?: undefined; reason?: undefined }
+  | { logo: "undecided"; stands_in: string; state?: undefined; reason?: undefined }
+  | { logo: "none"; reason: string; state?: undefined; stands_in?: undefined };
 
 export interface AssetsManifest {
   schema_version: typeof ASSETS_SCHEMA_VERSION;

@@ -15,6 +15,7 @@ import { rowOf } from "../assets/recognise.js";
 import { scanApp } from "../assets/scan.js";
 import { EXCLUDE_REASONS, UNKNOWN, isNoApps, type AssetFile, type AssetsManifest, type FrameworkPlacedFile } from "../assets/types.js";
 import type { CompileResult } from "./compile.js";
+import { sameText } from "../text.js";
 import { lookOf } from "./look.js";
 
 export const COMPILED_FILE = "compiled.json";
@@ -117,6 +118,7 @@ export function compileStyle(result: Pick<CompileResult, "source" | "leaves" | "
         licence_note: known(l.licence_note),
         ai_generated: l.ai_generated,
         family: known(l.family),
+        provider: l.provider ?? null,
       }),
     ),
     excluded: doc === null ? [] : excludedCounts(doc, at),
@@ -138,5 +140,5 @@ export function compiledDrift(at: ManifestLocation, outcome: StyleOutcome): stri
   const rel = `${at.designDir}/${COMPILED_FILE}`;
   if (outcome.kind === "no-apps") return there ? `${rel} exists, and ${at.designDir}/assets.json says this repo has no app (delete ${rel})` : null;
   if (!there) return `${rel} does not exist (run \`design-kit compile\`)`;
-  return fs.readFileSync(file, "utf8") === outcome.text ? null : `drift in ${rel} (run \`design-kit compile\`)`;
+  return sameText(fs.readFileSync(file, "utf8"), outcome.text) ? null : `drift in ${rel} (run \`design-kit compile\`)`;
 }

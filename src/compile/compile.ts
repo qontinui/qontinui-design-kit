@@ -21,9 +21,10 @@ import {
   isIdentityPath,
 } from "../source/schema.js";
 import { aliasTarget, cssValue } from "../source/value.js";
+import { sameText } from "../text.js";
 import { outOfBand, type OutOfBand } from "./bands.js";
 import type { MainColour } from "../assets/compiled-types.js";
-import { checkLook, mainColoursOf } from "./look.js";
+import { absenceOf, checkLook, mainColoursOf } from "./look.js";
 import type { Entry, IdentityState } from "./model.js";
 import { ALL } from "../kit/registry.js";
 import { COLOR_ROLES, FONT_FAMILY_ROLES, STATE_MIX } from "./roles.js";
@@ -61,7 +62,7 @@ export interface CompileReport {
   groups: Record<GroupName, GroupReport>;
   /**
    * `undeclared` when any identity role rendered as a platform keyword (plan
-   * D3); `in_use` when none did and some identity value ships undecided.
+   * D3), unless the source's `without` names it; `in_use` when none did and some identity value ships undecided.
    */
   identity: { state: IdentityState; system_fallbacks: string[] };
   undeclared: UndeclaredEntry[];
@@ -323,7 +324,9 @@ export async function compileSource(opts: CompileOptions): Promise<CompileResult
   const lookProblems = checkLook(source, leaves, valueEntries);
   if (lookProblems.length > 0) throw new SourceError(lookProblems);
   const inUse = inUseLeaves(leaves).sort(byPath);
-  const identity: IdentityState = fallbacks.length > 0 ? "undeclared" : inUse.some((l) => isIdentityPath(l.path)) ? "in_use" : "declared";
+  // A role the product has nothing for waits for nobody, so it does not leave the identity undeclared.
+  const absent = absenceOf(source);
+  const identity: IdentityState = fallbacks.some((f) => absent(f.path) === undefined) ? "undeclared" : inUse.some((l) => isIdentityPath(l.path)) ? "in_use" : "declared";
 
   const groups = classifyGroups(leaves);
   const stated = undeclaredLeaves(leaves);
@@ -336,7 +339,9 @@ export async function compileSource(opts: CompileOptions): Promise<CompileResult
       .filter((f) => !/-(hover|active)$/.test(f.path) && !statedPaths.has(f.path))
       .map((f) => ({ path: f.path, reason: "identity role not stated or imported; renders as a platform keyword" })),
     ...conditionUndeclared(conditions).filter((u) => !statedPaths.has(u.path)),
-  ].sort(byPath);
+  ]
+    .filter((u) => absent(u.path) === undefined)
+    .sort(byPath);
 
   const mainColours = source.mainColours === null ? null : mainColoursOf({ source, leaves, entries, undeclared });
 
@@ -393,7 +398,7 @@ export function driftedOutputs(outDir: string, outputs: Record<string, string>):
   const drifted: string[] = [];
   for (const [name, content] of Object.entries(outputs)) {
     const file = path.join(outDir, name);
-    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== content) drifted.push(name);
+    if (!fs.existsSync(file) || !sameText(fs.readFileSync(file, "utf8"), content)) drifted.push(name);
   }
   return drifted;
 }

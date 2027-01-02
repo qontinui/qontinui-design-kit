@@ -6,6 +6,7 @@ import path from "node:path";
 import Ajv from "ajv";
 import { MEDIA_TYPE_TABLE, ManifestError, bytesMatch, parseAssets } from "../dist/index.js";
 import { schemaFiles } from "../dist/assets/schema.js";
+import { sameText } from "../dist/text.js";
 import { bytesFor, entry, manifest } from "./app.js";
 import { ROOT } from "./helpers.js";
 
@@ -28,10 +29,12 @@ const ACCEPTED = {
   "facts that are not known": one({ title: "unknown", used_for: "unknown", alt: "unknown", origin: "unknown", licence: "unknown", ai_generated: null }),
   "a commercial licence with its note": one({ licence: "commercial", licence_note: "Bought from a picture library." }),
   "a font with its family and licence text": one({ licence: "OFL-1.1", licence_file: "public/media/fonts/OFL.txt", source: "https://rsms.me/inter/" }, FONT, "fonts"),
+  "a logo in use that nobody decided": manifest({ identity: { logo: "public/media/brand/l.svg", state: "in_use" }, files: [entry("public/media/brand/l.svg", "brand", { role: "logo" })] }),
   "a declared logo": manifest({ identity: { logo: "public/media/brand/l.svg" }, files: [entry("public/media/brand/l.svg", "brand", { role: "logo" })] }),
   "a file a framework places": manifest({ framework_placed: [entry("src/app/icon1.png", "icons", { required_by: "Next.js serves the icon from here." })] }),
   "another manifest's directory": manifest({ managed_elsewhere: [MANAGED] }),
   "libraries": manifest({ libraries: [LIB, { ...LIB, kind: "font", name: "Geist", family: "Geist", licence: "OFL-1.1" }] }),
+  "a hosted font with its provider": manifest({ libraries: [{ ...LIB, kind: "font", name: "Geist", family: "Geist", provider: "google-fonts" }] }),
   "an exclusion": manifest({ excluded: [{ glob: "test/**", reason: "test_fixture" }] }),
   "comments and $schema": { $schema: "x", ...manifest({ files: [entry(PNG, "images", { $comment: "x" })] }) },
   "a repo without an app": { schema_version: 1, apps: "none", reason: "A library." },
@@ -93,10 +96,18 @@ const REFUSED = [
   ["a manifest format nobody reads", manifest({ managed_elsewhere: [{ ...MANAGED, format: "other" }] }), "bad-value", "qontinui-studio", true],
   ["a font library without a family", manifest({ libraries: [{ ...LIB, kind: "font" }] }), "missing-field", "the library lucide is a font and has no family", true],
   ["an icon library with a family", manifest({ libraries: [{ ...LIB, family: "Lucide" }] }), "bad-value", "the library lucide has a family, and only a font has one", true],
+  ["an icon library with a provider", manifest({ libraries: [{ ...LIB, provider: "google-fonts" }] }), "bad-value", "the library lucide has a provider, and only a font has one", true],
+  ["a provider the kit does not know", manifest({ libraries: [{ ...LIB, kind: "font", family: "Geist", provider: "Google" }] }), "bad-value", "google-fonts", true],
   ["no identity", manifest({ identity: undefined }), "missing-logo", "identity.logo is missing", true],
   ["an undecided logo with nothing that stands in", manifest({ identity: { logo: "undecided" } }), "missing-reason", "without stands_in", true],
   ["an undecided logo with a reason", manifest({ identity: { logo: "undecided", stands_in: "The name as text", reason: "x" } }), "bad-value", 'identity.reason belongs to "none"', true],
   ["no logo, and something that stands in", manifest({ identity: { logo: "none", reason: "x", stands_in: "The name as text" } }), "bad-value", 'identity.stands_in belongs to "undecided"', true],
+  ["a logo with a state the kit does not know", manifest({ identity: { logo: "public/media/brand/l.svg", state: "decided" }, files: [entry("public/media/brand/l.svg", "brand", { role: "logo" })] }), "bad-value", 'The one value is "in_use"', true],
+  ["a logo with a padded state", manifest({ identity: { logo: "public/media/brand/l.svg", state: " in_use " }, files: [entry("public/media/brand/l.svg", "brand", { role: "logo" })] }), "bad-value", 'identity.state is " in_use "', true],
+  ["a logo with an empty state", manifest({ identity: { logo: "public/media/brand/l.svg", state: null }, files: [entry("public/media/brand/l.svg", "brand", { role: "logo" })] }), "bad-value", "identity.state is null", true],
+  ["a logo in use that never ships", manifest({ identity: { logo: "design/sources/brand/l.svg", state: "in_use" }, files: [entry("design/sources/brand/l.svg", "brand", { role: "logo" })] }), "bad-value", "nothing in design/sources/ ships", true],
+  ["an undecided logo with a state", manifest({ identity: { logo: "undecided", stands_in: "The name as text", state: "in_use" } }), "bad-value", "identity.state belongs to a logo that is named", true],
+  ["no logo, and a state", manifest({ identity: { logo: "none", reason: "x", state: "in_use" } }), "bad-value", "identity.state belongs to a logo that is named", true],
   ["no logo and no reason", manifest({ identity: { logo: "none" } }), "missing-reason", "without a reason", true],
   ["a logo that is not declared", manifest({ identity: { logo: "public/media/brand/l.svg" } }), "logo-not-declared", "has no entry", false],
   ["no framework", manifest({ framework: undefined }), "missing-field", "has no framework", true],
@@ -135,7 +146,7 @@ test("sync may read an entry without a hash, and nothing else is waived", () => 
 
 test("the committed schema and media table are what the code says", () => {
   for (const [name, text] of Object.entries(schemaFiles())) {
-    assert.equal(fs.readFileSync(path.join(ROOT, "schema", name), "utf8"), text, `schema/${name} is stale: run npm run schemas`);
+    assert.ok(sameText(fs.readFileSync(path.join(ROOT, "schema", name), "utf8"), text), `schema/${name} is stale: run npm run schemas`);
   }
   const table = schemaOf("media-types.json");
   assert.deepEqual(table.categories, ["brand", "icons", "images", "video", "fonts"]);
