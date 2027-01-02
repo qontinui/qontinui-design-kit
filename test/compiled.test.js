@@ -100,6 +100,36 @@ test("a file another manifest owns is listed once, as media, whatever an exclusi
   });
 });
 
+test("a page that another tool publishes is not counted, so publishing and removing one is no drift", async () => {
+  const x = app();
+  const page = { glob: "public/*/**", reason: "published_page" };
+  const files = { ...x.files, "public/spring/index.html": "x", "public/spring/og.png": null };
+  // Before or after the other reasons, one of which reaches the page too.
+  const wide = { glob: "**/og.png", reason: "documentation_screenshot" };
+  for (const excluded of [[page, wide, ...x.assets.excluded], [...x.assets.excluded, wide, page]]) {
+    await withApp({ ...x, files, assets: { ...x.assets, excluded } }, async (a) => {
+      assert.equal((await a.run("compile")).code, 0);
+      const c = a.readJson(COMPILED);
+      assert.deepEqual(c.excluded, [{ reason: "test_fixture", files: 2 }, { reason: "documentation_screenshot", files: 0 }]);
+      assert.ok(c.media.some((m) => m.path === LOGO) && c.media.some((m) => m.path === HERO), "what the media root or another manifest holds stays listed");
+      const drift = async () => (a.add(), (await a.run("compile", "--check")).code);
+      for (const p of ["public/summer/index.html", "public/summer/og.png"]) a.write(p);
+      assert.equal(await drift(), 0, "a second page is new");
+      a.write("public/spring/og.png", bytesFor("public/spring/og.png", "again"));
+      assert.equal(await drift(), 0, "one changed");
+      fs.rmSync(path.join(a.dir, "public/summer"), { recursive: true });
+      assert.equal(await drift(), 0, "one is gone");
+      // The control: a file of a reason that is counted does drift.
+      a.write("test/fixtures/c.png");
+      assert.equal(await drift(), 1);
+    });
+  }
+  await withApp({ ...x, files, assets: { ...x.assets, excluded: [page] } }, async (a) => {
+    assert.equal((await a.run("compile")).code, 0);
+    assert.deepEqual(a.readJson(COMPILED).excluded, []);
+  });
+});
+
 test("every media entry has the same keys, whichever list it came from, and a fact nobody recorded is null", async () => {
   const keys = ["path", "placement", "category", "type", "content_type", "sha256", "bytes", "title", "used_for", "alt", "decorative", "origin", "licence", "licence_note", "licence_file", "ai_generated", "role", "source", "family", "required_by", "managed_by"];
   await withApp(app(), async (a) => {

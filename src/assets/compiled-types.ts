@@ -157,7 +157,8 @@ export interface CompiledLibrary {
 }
 
 export interface CompiledExclusion {
-  reason: ExcludeReason;
+  /** Never `published_page`: another tool changes those files, and `compile` does not count them. */
+  reason: Exclude<ExcludeReason, "published_page">;
   /** How many tracked media files the manifest's globs leave out for this reason. */
   files: number;
 }

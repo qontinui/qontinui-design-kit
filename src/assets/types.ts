@@ -36,8 +36,15 @@ export const LICENCE_WORDS = ["own", "commercial", "unknown"] as const;
 /** `own`, `commercial` (with a `licence_note`), `unknown`, or an SPDX id such as `OFL-1.1`. */
 export type Licence = string;
 
-/** Why a tracked media file is not part of the app's look. The list is closed. */
-export const EXCLUDE_REASONS = ["test_fixture", "golden_frame", "research_output", "documentation_screenshot"] as const;
+/**
+ * Why a tracked media file is not part of the app's look. The list is closed.
+ *
+ * `published_page` is a finished page that another tool publishes into this
+ * repo, with its own styles and its own record of its files. It ships, and the
+ * tool changes its files without asking, so it has rules of its own
+ * (`exclusions.ts`), and compiled.json does not count it.
+ */
+export const EXCLUDE_REASONS = ["test_fixture", "golden_frame", "research_output", "documentation_screenshot", "published_page"] as const;
 export type ExcludeReason = (typeof EXCLUDE_REASONS)[number];
 
 /** The manifests of another owner that design-kit can read. */

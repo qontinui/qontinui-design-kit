@@ -303,6 +303,156 @@ test("in an exclusion, ? is one character and * stays inside one folder", async 
   });
 });
 
+// ── pages that another tool publishes
+
+const page = (glob = "public/*/**") => ({ glob, reason: "published_page" });
+const OG = "public/spring/social/og.png";
+const spring = { "public/spring/index.html": "<!doctype html>\n", [OG]: null };
+/** An app with one declared picture and one published page; `change` runs before the check, which has the commit as its base. */
+const withPage = ({ files = spring, over = {}, change = () => {}, root }) =>
+  withApp({ root, files: { [A]: null, ...files }, assets: manifest({ files: [entry(A, "images")], excluded: [page()], ...over }) }, async (app) => {
+    await change(app);
+    app.add();
+    return app.run("assets", "check", "--base", "HEAD");
+  });
+
+test("a page that another tool publishes needs no entries, and the note names its folder", async () => {
+  const r = await withPage({
+    files: { ...spring, "public/spring/video/film.mp4": null, "public/spring/how/index.html": "x", "public/spring/how/a.png": null, "test/fixtures/a.png": null },
+    over: { excluded: [page(), { glob: "test/**", reason: "test_fixture" }] },
+    change: (app) => (app.write("public/summer/index.html", "x"), app.write("public/summer/og.png")),
+  });
+  assert.equal(r.code, 0, r.text);
+  assert.ok(r.lines.includes("note: 4 media files are left out as part of 2 pages that another tool publishes here: public/spring/ (3), public/summer/ (1). Nothing is checked about them."), r.text);
+  assert.ok((await withPage({})).lines.includes("note: 1 media file is left out as part of 1 page that another tool publishes here: public/spring/ (1). Nothing is checked about it."));
+  assert.doesNotMatch((await withPage({ files: {} })).text, /another tool publishes/);
+});
+
+test("published_page hides no picture of the app: not in the media root, and not in a folder that is no page", async () => {
+  const b = "public/media/images/b.png";
+  const at = { [b]: null, "public/media/index.html": "x", "public/images/hero.png": null, "public/favicon.svg": null };
+  const r = await withPage({ files: { ...spring, ...at } });
+  assert.deepEqual(rules(r), ["public/favicon.svg undeclared-file", "public/images/hero.png undeclared-file", `${b} undeclared-file`]);
+  for (const f of findingsOf(r)) assert.equal(f.message.includes("The exclusion public/*/** does not cover it: a published page is a folder with an index.html that the glob matches too, and it neither holds public/media/ nor is inside it."), f.file !== "public/favicon.svg", f.message);
+  // The app's own index.html makes no page of the whole app, whatever the glob.
+  const root = await withPage({ files: { "index.html": "x", "public/images/hero.png": null }, over: { excluded: [page("**")] } });
+  assert.deepEqual(rules(root), ["public/images/hero.png undeclared-file"]);
+  // Nor does the one beside the media root, and a real page next to it is still one.
+  const own = await withPage({ files: { ...spring, "public/index.html": "x", "public/images/hero.png": null }, over: { excluded: [page("public/**")] } });
+  assert.deepEqual(rules(own), ["public/images/hero.png undeclared-file"]);
+  assert.match(own.text, /public\/spring\/ \(1\)/);
+  // A glob that reaches the page's pictures and not the page itself names no page.
+  assert.deepEqual(rules(await withPage({ over: { excluded: [page("public/*/social/**")] } })), [`${OG} undeclared-file`]);
+});
+
+test("an entry wins over a published page: that file is checked like any other", async () => {
+  const placed = (over) => ({ over: { framework_placed: [entry(OG, "images", { required_by: "The page reads it here.", ...over })] } });
+  assert.equal((await withPage(placed({}))).code, 0);
+  assert.deepEqual(rules(await withPage(placed({ sha256: sha("x") }))), [`${OG} hash-differs`]);
+});
+
+test("a link in a published page that leads to media is a finding, and no other reason's", async () => {
+  const over = (reason) => ({ outside: { "shared/pics/evil.png": null }, root: "web", files: { [A]: null, "public/spring/index.html": "x" }, assets: manifest({ files: [entry(A, "images")], excluded: [{ glob: "public/*/**", reason }] }) });
+  for (const [reason, found] of [["published_page", ["public/spring/pics linked-directory"]], ["documentation_screenshot", []]]) {
+    await withApp(over(reason), async (app) => {
+      link(app, "public/spring/pics", "../../../shared/pics");
+      app.add();
+      const r = await app.run("assets", "check");
+      assert.deepEqual(rules(r).filter((x) => x.endsWith("linked-directory")), found, reason);
+      if (found.length > 0) assert.match(r.text, /Put the files themselves there\. A published page excuses no link\./);
+    });
+  }
+});
+
+test("a picture that leaves a published page for the app is new: nobody here vouched for its rights", async () => {
+  const b = "public/media/images/b.png";
+  const fixture = { glob: "test/**", reason: "test_fixture" };
+  /** The picture was at `from`, left out by `before`; now it is `b`, and the manifest excludes `after`. */
+  const moved = (from, { root = ".", facts = UNKNOWN_FACTS, before = [page(), fixture], after = before, files = {}, over = {} } = {}) =>
+    withPage({
+      root,
+      files: { ...spring, ...files, [from]: bytesFor(b) },
+      over: { excluded: before, ...over },
+      change: (app) => {
+        fs.rmSync(path.join(app.dir, from));
+        app.write(b);
+        app.write("design/assets.json", manifest({ files: [entry(A, "images"), entry(b, "images", facts)], excluded: after }));
+      },
+    });
+  const from = "public/spring/b.png";
+  const isNew = [`${b} new-file-not-known`];
+  for (const root of [".", "web"]) {
+    assert.deepEqual(rules(await moved(from, { root })), isNew, root);
+    assert.equal((await moved(from, { root, facts: {} })).code, 0, root);
+    for (const old of ["public/images/b.png", "test/b.png"]) assert.equal((await moved(old, { root })).code, 0, `${root}: ${old} is in no page, as before`);
+  }
+  // The base's own manifest says what was a page there, also when this change drops it.
+  const gone = (await moved(from, { after: [] })).lines.filter((l) => l.includes("new-file-not-known"));
+  assert.equal(gone.length, 1);
+  // A file the base declared, that another manifest owned there, or that came before the base named a page, is an old one.
+  assert.equal((await moved(from, { over: { framework_placed: [entry(from, "images", { required_by: "The page reads it here.", ...UNKNOWN_FACTS, sha256: sha(bytesFor(b)), bytes: bytesFor(b).length })] } })).code, 0);
+  assert.equal((await moved(from, { before: [], after: [page()] })).code, 0);
+  const gen = "public/spring/gen";
+  const owned = { managed_elsewhere: [{ directory: gen, manifest: `${gen}/manifest.json`, format: "qontinui-studio" }] };
+  assert.equal((await moved(`${gen}/b.png`, { over: owned })).code, 0, "another manifest owned it");
+  assert.deepEqual(rules(await moved(`${gen}/b.png`)), isNew, "no one did");
+  // An app inside the app answers for its own files, inside a page too.
+  for (const at of ["public/inner", "public/spring/inner"]) {
+    assert.equal((await moved(`${at}/b.png`, { files: { [`${at}/index.html`]: "x", [`${at}/design/language.dtcg.json`]: "{}" } })).code, 0, at);
+  }
+  assert.deepEqual(rules(await moved(from, { before: [page(" public/*/** ")] })), isNew, "the parser trims a glob, so this names a page");
+});
+
+test("a base manifest that is not JSON: a note says that its pages are not known", async () => {
+  const b = "public/media/images/b.png";
+  await withApp({ files: { [A]: null, "public/images/b.png": bytesFor(b) }, assets: "{" }, async (app) => {
+    fs.rmSync(path.join(app.dir, "public/images/b.png"));
+    app.write(b);
+    app.write("design/assets.json", manifest({ files: [entry(A, "images"), entry(b, "images", UNKNOWN_FACTS)] }));
+    app.add();
+    const r = await app.run("assets", "check", "--base", "HEAD");
+    assert.equal(r.code, 0, r.text);
+    assert.equal(r.lines.filter((l) => l.startsWith("note: design/assets.json is not JSON in HEAD, so whether a file was part of a published page there is not known.")).length, 1, r.text);
+  });
+});
+
+test("a clone without file contents reads the base's manifest from its remote, or exits 3", async () => {
+  const b = "public/media/images/b.png";
+  await withApp({ files: { [A]: null, "public/images/b.png": bytesFor(b) }, assets: manifest({ files: [entry(A, "images")] }) }, async (app) => {
+    fs.rmSync(path.join(app.dir, "public/images/b.png"));
+    app.write(b);
+    app.write("design/assets.json", manifest({ files: [entry(A, "images"), entry(b, "images", UNKNOWN_FACTS)] }));
+    app.add();
+    git(app.repo, "commit", "-q", "-m", "second");
+    git(app.repo, "config", "uploadpack.allowFilter", "true");
+    const clone = path.join(app.repo, "..", path.basename(app.repo) + "-clone");
+    try {
+      git(app.repo, "clone", "-q", "--filter=blob:none", `file://${app.repo}`, clone);
+      const { main } = await import("../dist/cli.js");
+      const lines = [];
+      const check = () => main(["assets", "check", "--base", "HEAD~1", "--root", clone], (l) => lines.push(l));
+      git(clone, "remote", "set-url", "origin", "file:///nowhere");
+      assert.equal(await check(), 3);
+      assert.match(lines.join("\n"), /design\/assets\.json of --base HEAD~1 cannot be read.*`--filter`/s);
+      git(clone, "remote", "set-url", "origin", `file://${app.repo}`);
+      assert.equal(await check(), 0);
+    } finally {
+      fs.rmSync(clone, { recursive: true, force: true });
+    }
+  });
+});
+
+test("an entry for a file that was part of a published page needs known rights too", async () => {
+  const declared = (facts, before) =>
+    withPage({
+      over: before,
+      change: (app) => app.write("design/assets.json", manifest({ files: [entry(A, "images")], framework_placed: [entry(OG, "images", { required_by: "The page reads it here.", ...facts })], excluded: [page()] })),
+    });
+  assert.deepEqual(rules(await declared(UNKNOWN_FACTS)), [`${OG} new-file-not-known`]);
+  assert.equal((await declared({})).code, 0);
+  assert.equal((await declared(UNKNOWN_FACTS, { excluded: [] })).code, 0, "the base named no page, so the file is older than that");
+});
+
 // ── links to directories, and submodules
 
 const PICS = "public/media/images";

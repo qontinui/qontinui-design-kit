@@ -327,7 +327,7 @@ export function parseAssets(raw: unknown, opts: ParseOptions = {}): AssetsDocume
     seen.add(p);
     const owner = managed.find((m) => m.directory !== "" && p.startsWith(m.directory + "/"));
     if (owner) r.add("two-owners", `${p} is declared here, and ${owner.manifest} owns ${owner.directory}/. Remove the entry here.`);
-    const out = excluded.find((e) => e.glob !== "" && globToRegExp(e.glob).test(p));
+    const out = excluded.find((e) => e.glob !== "" && e.reason !== "published_page" && globToRegExp(e.glob).test(p));
     if (out) r.add("declared-and-excluded", `${p} is declared, and the exclusion ${out.glob} leaves it out. Keep one of the two.`);
   }
   for (const key of ["directory", "manifest"] as const) {

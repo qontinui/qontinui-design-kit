@@ -733,7 +733,8 @@
                 "test_fixture",
                 "golden_frame",
                 "research_output",
-                "documentation_screenshot"
+                "documentation_screenshot",
+                "published_page"
               ],
               "description": "Why these files are not part of the look."
             }

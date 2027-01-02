@@ -36,6 +36,7 @@ const ACCEPTED = {
   "libraries": manifest({ libraries: [LIB, { ...LIB, kind: "font", name: "Geist", family: "Geist", licence: "OFL-1.1" }] }),
   "a hosted font with its provider": manifest({ libraries: [{ ...LIB, kind: "font", name: "Geist", family: "Geist", provider: "google-fonts" }] }),
   "an exclusion": manifest({ excluded: [{ glob: "test/**", reason: "test_fixture" }] }),
+  "a declared file where another tool publishes pages": manifest({ files: [entry(PNG, "images")], excluded: [{ glob: "public/*/**", reason: "published_page" }] }),
   "comments and $schema": { $schema: "x", ...manifest({ files: [entry(PNG, "images", { $comment: "x" })] }) },
   "a repo without an app": { schema_version: 1, apps: "none", reason: "A library." },
 };
@@ -88,7 +89,7 @@ const REFUSED = [
   ["a placed file without its reason", manifest({ framework_placed: [entry(PNG, "images")] }), "missing-reason", "without required_by", true],
   ["required_by on a file of the media root", one({ required_by: "x" }), "unknown-key", "required_by", true],
   ["an exclusion without its reason", manifest({ excluded: [{ glob: "test/**" }] }), "missing-reason", "the exclusion test/** has no reason", true],
-  ["an exclusion with a reason of its own", manifest({ excluded: [{ glob: "test/**", reason: "old" }] }), "missing-reason", "test_fixture, golden_frame, research_output, documentation_screenshot", true],
+  ["an exclusion with a reason of its own", manifest({ excluded: [{ glob: "test/**", reason: "old" }] }), "missing-reason", "test_fixture, golden_frame, research_output, documentation_screenshot, published_page", true],
   ["a declared file that is excluded", manifest({ files: [entry(PNG, "images")], excluded: [{ glob: "public/**", reason: "test_fixture" }] }), "declared-and-excluded", "Keep one of the two", false],
   ["a declared file another manifest owns", manifest({ files: [entry("public/image-slots/a.webp", "images")], managed_elsewhere: [MANAGED] }), "two-owners", "studio-manifest.json owns public/image-slots/", false],
   ["another manifest's directory listed twice", manifest({ managed_elsewhere: [MANAGED, { ...MANAGED, manifest: "public/other.json" }] }), "duplicate-path", "managed_elsewhere names public/image-slots twice", false],
