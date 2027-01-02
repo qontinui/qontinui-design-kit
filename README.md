@@ -369,6 +369,7 @@ npm run typecheck && npm run lint && npm test
 - **`assets check` counts the font files whose `family` is not written**, and `assets init` asks for it. Such a file is listed under no typeface in `compiled.json`, and nothing said so.
 - **`assets` refuses `--out`, `--file` and `--kit-dir`**, which it ignored.
 - New exports: `LIBRARY_KINDS`, `MANAGED_FORMATS` and the types `ExcludeReason`, `LibraryKind`, `Licence` and `ManagedFormat`.
+- New type exports for the options and results of the asset functions: `ManifestLocation`, `ParseOptions`, `CheckOptions`, `CheckResult`, `InitOptions`, `InitResult` and `SyncResult`.
 
 ### 0.6.0 (2027-01-02)
 

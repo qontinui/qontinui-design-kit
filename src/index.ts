@@ -30,11 +30,15 @@ export type { AssetFile, AssetsDocument, AssetsManifest, ExcludeReason, Exclusio
 export { ManifestError, formatFinding } from "./assets/findings.js";
 export type { Finding as AssetsFinding } from "./assets/findings.js";
 export { parseAssets } from "./assets/manifest.js";
+export type { ManifestLocation, ParseOptions } from "./assets/manifest.js";
 export { MEDIA_ROOTS } from "./assets/layout.js";
 export { bytesMatch } from "./assets/recognise.js";
 export { checkAssets } from "./assets/check.js";
+export type { CheckOptions, CheckResult } from "./assets/check.js";
 export { initAssets } from "./assets/init.js";
+export type { InitOptions, InitResult } from "./assets/init.js";
 export { syncAssets } from "./assets/sync.js";
+export type { SyncResult } from "./assets/sync.js";
 export { parseSource } from "./source/parse.js";
 export { SourceError, GROUPS } from "./source/schema.js";
 export type { DesignSource, Leaf, GroupName, MainColourSpec, SourceKind } from "./source/schema.js";
